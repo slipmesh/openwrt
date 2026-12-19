@@ -35,10 +35,14 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 	tar --zstd -xf $< -C $(@D) --strip-components=1
 	touch $@
 
-$(TALOS_KERNEL_DIR)/.unpacked:
+$(TALOS_KERNEL_DIR).tar.gz:
 	mkdir -p $(@D)
-	curl -fsSL "https://github.com/slipmesh/talos-kernel/archive/refs/tags/$(subst +,%2B,$(TALOS_KERNEL)).tar.gz" \
-	  | tar -xz -C $(@D) --strip-components=1
+	curl -fsSL -o $@ "https://github.com/slipmesh/talos-kernel/archive/refs/tags/$(subst +,%2B,$(TALOS_KERNEL)).tar.gz"
+	echo "$(TALOS_KERNEL_SHA256)  $@" | sha256sum -c
+
+$(TALOS_KERNEL_DIR)/.unpacked: $(TALOS_KERNEL_DIR).tar.gz
+	mkdir -p $(@D)
+	tar -xzf $< -C $(@D) --strip-components=1
 	touch $@
 
 # 0004 takes `.exit_rtnl`, in Linux since 6.16.
@@ -47,10 +51,9 @@ $(TALOS_KERNEL_DIR)/.unpacked:
 module: $(SDK)/.unpacked $(TALOS_KERNEL_DIR)/.unpacked ## Build kmod-amneziawg for TARGET.
 	mkdir -p $(AWG_PACKAGE)/patches
 	cp package/amneziawg/Makefile $(TALOS_KERNEL_DIR)/versions.env $(AWG_PACKAGE)/
-	find $(TALOS_KERNEL_DIR)/patches/pkgs/amneziawg-pkg/patches -name '*.patch' ! -name '0004-*' \
-	  -exec cp -t $(AWG_PACKAGE)/patches {} +
-	printf '%s\n' $(foreach all,ALL ALL_KMODS ALL_NONSHARED,'# CONFIG_$(all) is not set') \
-	  CONFIG_PACKAGE_kmod-amneziawg=m > $(SDK)/.config
+	find $(TALOS_KERNEL_DIR)/patches/pkgs/amneziawg-pkg/patches -name '*.patch' \
+	  ! -name 0004-device-use-exit-rtnl-in-netns-exit.patch -exec cp -t $(AWG_PACKAGE)/patches {} +
+	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_kmod-amneziawg=m > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
 	$(MAKE) -C $(SDK) package/amneziawg/compile
 	@find $(SDK)/bin -name 'kmod-amneziawg-*.apk' | grep .

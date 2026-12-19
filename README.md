@@ -32,11 +32,12 @@ ssh root@router1 'apk update && apk add --allow-untrusted /tmp/kmod-amneziawg-*.
 
 ## Pins
 
-- [`versions.env`](versions.env): the OpenWrt release and the talos-kernel release the module's
-  source and patches come from.
+- [`versions.env`](versions.env): the OpenWrt release, and the talos-kernel release the module's
+  source and patches come from, with the checksum of its source archive.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has
-  both. A new target is a line here and an entry in [CI](.github/workflows/ci.yml).
+  the checksum and the file name: write `<target>/<subtarget>/` before the name. A new target is a
+  line here and an entry in [CI](.github/workflows/ci.yml).
 
 Delete `build/` after changing a pin.
 
