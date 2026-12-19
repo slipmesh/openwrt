@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "release-*"]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  module:
+    # OpenWrt publishes its SDK for x86_64 alone.
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mediatek/filogic
+            artifact: kmod-amneziawg-mediatek-filogic
+          - target: armsr/armv8
+            artifact: kmod-amneziawg-armsr-armv8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: make module TARGET=${{ matrix.target }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/${{ matrix.target }}/sdk/bin/**/kmod-amneziawg-*.apk
+          if-no-files-found: error
