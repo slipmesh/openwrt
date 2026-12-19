@@ -20,8 +20,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: mediatek/filogic
-            artifact: kmod-amneziawg-mediatek-filogic
           - target: armsr/armv8
             artifact: kmod-amneziawg-armsr-armv8
     steps:
