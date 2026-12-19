@@ -10,7 +10,7 @@ SHELL := /bin/bash
 
 # <target>/<subtarget>, as OpenWrt names them.
 TARGETS := $(shell awk '{ sub("/[^/]*$$", "", $$2); print $$2 }' sdk.sha256)
-TARGET  ?= armsr/armv8
+TARGET  ?= mediatek/filogic
 ifeq ($(filter $(TARGET),$(TARGETS)),)
   $(error TARGET=$(TARGET) has no SDK in sdk.sha256, take one of: $(TARGETS))
 endif

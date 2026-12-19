@@ -12,8 +12,8 @@ Needs x86_64 Linux, the only one OpenWrt publishes its SDK for, with `curl`, `zs
 [packages OpenWrt's build system asks for](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem).
 
 ```sh
-make help       # the targets there are
-make module     # TARGET=<target> for another than armsr/armv8
+make help                          # the targets there are
+make module TARGET=armsr/armv8     # mediatek/filogic when left out
 ```
 
 The last line printed is the path of the package.

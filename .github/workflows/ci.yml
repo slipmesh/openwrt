@@ -14,12 +14,15 @@ permissions:
 
 jobs:
   module:
+    name: module (${{ matrix.target }})
     # OpenWrt publishes its SDK for x86_64 alone.
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         include:
+          - target: mediatek/filogic
+            artifact: kmod-amneziawg-mediatek-filogic
           - target: armsr/armv8
             artifact: kmod-amneziawg-armsr-armv8
     steps:
