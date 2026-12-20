@@ -36,10 +36,12 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 	touch $@
 
 # Left to its defaults, the SDK builds every package it has.
-.PHONY: module
-module: $(SDK)/.unpacked ## Build kmod-amneziawg for TARGET.
-	cp -r package/amneziawg $(SDK)/package/
-	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_kmod-amneziawg=m > $(SDK)/.config
+.PHONY: packages
+packages: $(SDK)/.unpacked ## Build the packages for TARGET into build/TARGET/packages.
+	cp -r package/amneziawg package/slipmesh $(SDK)/package/
+	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_slipmesh=m > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
-	$(MAKE) -C $(SDK) package/amneziawg/compile
-	@find $(SDK)/bin -name 'kmod-amneziawg-*.apk' | grep .
+	$(MAKE) -C $(SDK) package/slipmesh/compile
+	mkdir -p build/$(TARGET)/packages
+	find $(SDK)/bin '(' -name 'kmod-amneziawg-*.apk' -o -name 'slipmesh-*.apk' ')' \
+	  -exec cp -vt build/$(TARGET)/packages {} +
