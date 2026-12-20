@@ -47,8 +47,12 @@ define Package/slipmesh
   CATEGORY:=Network
   TITLE:=slipmesh node: mesh links, OSPF and BGP
   DEPENDS:=@(aarch64||x86_64) +kmod-amneziawg +kmod-dummy
-  # Of the routing feed, which the SDK does not hold.
-  EXTRA_DEPENDS:=bird3
+  # Of the routing feed, which the SDK does not hold. OpenWrt takes no name here without a version.
+  EXTRA_DEPENDS:=bird3 (>=3)
+endef
+
+define Package/slipmesh/conffiles
+/etc/talos-extensions/
 endef
 
 define Build/Prepare
@@ -71,8 +75,6 @@ define Package/slipmesh/install
 	$(INSTALL_DATA) $(ASSET)-COPYRIGHT-rust-std.html $(1)/usr/share/licenses/slipmesh/COPYRIGHT-rust-std.html
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) files/slipmesh.init $(1)/etc/init.d/slipmesh
-	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
-	$(INSTALL_DATA) files/slipmesh.keep $(1)/lib/upgrade/keep.d/slipmesh
 endef
 
 $(eval $(call BuildPackage,slipmesh))

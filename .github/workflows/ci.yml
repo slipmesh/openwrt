@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 jobs:
-  packages:
-    name: packages (${{ matrix.target }})
+  module:
+    # The ruleset of main requires the checks by these names.
+    name: module (${{ matrix.target }})
     # OpenWrt publishes its SDK for x86_64 alone.
     runs-on: ubuntu-26.04
     strategy:

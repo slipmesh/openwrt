@@ -41,7 +41,7 @@ packages: $(SDK)/.unpacked ## Build the packages for TARGET into build/TARGET/pa
 	cp -r package/amneziawg package/slipmesh $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_slipmesh=m > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
-	$(MAKE) -C $(SDK) package/slipmesh/compile
+	$(MAKE) -C $(SDK) package/slipmesh/compile V=s
 	mkdir -p build/$(TARGET)/packages
 	find $(SDK)/bin '(' -name 'kmod-amneziawg-*.apk' -o -name 'slipmesh-*.apk' ')' \
 	  -exec cp -vt build/$(TARGET)/packages {} +
