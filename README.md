@@ -4,7 +4,7 @@ OpenWrt packages for a router that is a node of a [slipmesh](https://github.com/
 
 | package | what it is |
 | --- | --- |
-| `kmod-amneziawg` | the AmneziaWG kernel module, from the source and patches [talos-kernel](https://github.com/slipmesh/talos-kernel) pins |
+| `kmod-amneziawg` | the AmneziaWG kernel module, with fixes from Linux's WireGuard |
 
 ## Building
 
@@ -32,8 +32,12 @@ ssh root@router1 'apk update && apk add --allow-untrusted /tmp/kmod-amneziawg-*.
 
 ## Pins
 
-- [`versions.env`](versions.env): the OpenWrt release, and the talos-kernel release the module's
-  source and patches come from, with the checksum of its source archive.
+- [`Makefile`](Makefile): the OpenWrt release, `OPENWRT_VERSION`.
+- [`package/amneziawg`](package/amneziawg): the module's version and checksum, `AWG_REF` and
+  `PKG_HASH` in its `Makefile`, and its patches. They are those of
+  [talos-kernel](https://github.com/slipmesh/talos-kernel): change both together, so that a router
+  runs the module the Talos nodes run. Its patch 0004 is left out: it needs Linux 6.16, and OpenWrt
+  25.12 has 6.12.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has
   the checksum and the file name: write `<target>/<subtarget>/` before the name. A new target is a
@@ -41,9 +45,7 @@ ssh root@router1 'apk update && apk add --allow-untrusted /tmp/kmod-amneziawg-*.
 
 Delete `build/` after changing a pin.
 
-talos-kernel's patch 0004 is left out: it needs Linux 6.16, and OpenWrt 25.12 has 6.12.
-
 ## License
 
 MIT or Apache-2.0, at your option: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE). The
-module the build downloads and packages is GPL-2.0.
+module the build downloads and packages is GPL-2.0, and so are the patches to it.

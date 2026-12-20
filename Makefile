@@ -1,7 +1,9 @@
 # Builds the packages with OpenWrt's SDK, which runs on x86_64 Linux alone. build/ holds everything
 # fetched and built: delete it after changing a pin.
 
-include versions.env
+# A module loads only into the kernel of its own release. Changing it means replacing the lines of
+# sdk.sha256.
+OPENWRT_VERSION := 25.12.6
 
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
@@ -15,10 +17,8 @@ ifeq ($(filter $(TARGET),$(TARGETS)),)
   $(error TARGET=$(TARGET) has no SDK in sdk.sha256, take one of: $(TARGETS))
 endif
 
-SDK_FILE     := $(shell awk -v target='$(TARGET)/' 'index($$2, target) == 1 { print $$2 }' sdk.sha256)
-SDK          := build/$(TARGET)/sdk
-TALOS_KERNEL_DIR := build/talos-kernel
-AWG_PACKAGE  := $(SDK)/package/amneziawg
+SDK_FILE := $(shell awk -v target='$(TARGET)/' 'index($$2, target) == 1 { print $$2 }' sdk.sha256)
+SDK      := build/$(TARGET)/sdk
 
 .PHONY: help
 help: ## Show this help.
@@ -35,24 +35,10 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 	tar --zstd -xf $< -C $(@D) --strip-components=1
 	touch $@
 
-$(TALOS_KERNEL_DIR).tar.gz:
-	mkdir -p $(@D)
-	curl -fsSL -o $@ "https://github.com/slipmesh/talos-kernel/archive/refs/tags/$(subst +,%2B,$(TALOS_KERNEL)).tar.gz"
-	echo "$(TALOS_KERNEL_SHA256)  $@" | sha256sum -c
-
-$(TALOS_KERNEL_DIR)/.unpacked: $(TALOS_KERNEL_DIR).tar.gz
-	mkdir -p $(@D)
-	tar -xzf $< -C $(@D) --strip-components=1
-	touch $@
-
-# 0004 takes `.exit_rtnl`, in Linux since 6.16.
 # Left to its defaults, the SDK builds every package it has.
 .PHONY: module
-module: $(SDK)/.unpacked $(TALOS_KERNEL_DIR)/.unpacked ## Build kmod-amneziawg for TARGET.
-	mkdir -p $(AWG_PACKAGE)/patches
-	cp package/amneziawg/Makefile $(TALOS_KERNEL_DIR)/versions.env $(AWG_PACKAGE)/
-	find $(TALOS_KERNEL_DIR)/patches/pkgs/amneziawg-pkg/patches -name '*.patch' \
-	  ! -name 0004-device-use-exit-rtnl-in-netns-exit.patch -exec cp -t $(AWG_PACKAGE)/patches {} +
+module: $(SDK)/.unpacked ## Build kmod-amneziawg for TARGET.
+	cp -r package/amneziawg $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_kmod-amneziawg=m > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
 	$(MAKE) -C $(SDK) package/amneziawg/compile

@@ -1,9 +1,8 @@
 include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
-# talos-kernel's, put here by the build: AWG_REF and AWG_SHA256.
-include versions.env
 
 PKG_NAME:=amneziawg
+AWG_REF:=v3.1.20261113-02
 # A package version takes no `-`.
 PKG_VERSION:=$(subst -,.,$(patsubst v%,%,$(AWG_REF)))
 PKG_RELEASE:=1
@@ -11,7 +10,7 @@ PKG_RELEASE:=1
 PKG_SOURCE:=amneziawg-$(AWG_REF).tar.gz
 PKG_SOURCE_URL:=https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/archive
 PKG_SOURCE_URL_FILE:=$(AWG_REF).tar.gz
-PKG_HASH:=$(AWG_SHA256)
+PKG_HASH:=92cadd8fc7e885a2d34b439e3844f2394ebfc9908a42e11dd993163f3e18d405
 PKG_BUILD_DIR:=$(KERNEL_BUILD_DIR)/amneziawg-linux-kernel-module-$(patsubst v%,%,$(AWG_REF))
 
 PKG_LICENSE:=GPL-2.0
