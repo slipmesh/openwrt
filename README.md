@@ -75,6 +75,8 @@ birdc show protocols       # from the package bird3c
 It turns off the service `bird` of the package `bird3`: the two would share one control socket. After
 an upgrade of `bird3` run `service slipmesh restart`.
 
+Removing the package stops the daemons; the links' interfaces and `router-lo` stay until a reboot.
+
 ## Pins
 
 - [`Makefile`](Makefile): the OpenWrt release, `OPENWRT_VERSION`.
