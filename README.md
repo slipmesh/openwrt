@@ -115,9 +115,10 @@ under one of their names stops the run:
   25.12 creates no dummy device.
 
 It stops while `network` holds changes nobody committed (`uci changes network`), since its commit
-would take them along. After the commit it starts `service network reload`, and `ifup` for an
-interface whose peer alone changed, detached from the SSH session, which a link it restarts may
-carry. If the session breaks off, the commit may have gone through: rerun with `--check`.
+would take them along, and names them without their values. After the commit it starts `service
+network reload`, and `ifup` for an interface whose peer alone changed or went, detached from the
+SSH session, which a link it restarts may carry. If the session breaks off, the commit may have
+gone through: rerun with `--check`.
 
 ## Signing
 

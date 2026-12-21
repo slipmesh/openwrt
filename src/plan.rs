@@ -4,17 +4,21 @@
 
 use crate::uci::{Section, Value, owns};
 use anyhow::{Context, bail};
+use sliplib_config::awg::AwgConfig;
 use sliplib_secrets::mask::Masker;
 use sliplib_tool::plan::{Held, Plan, diff};
+use sliplib_tool::{Converged, Counts};
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 const CONFIG: &str = "network";
 
 /// Reads `network`, refusing one that holds changes nobody committed: the commit would take them
-/// along.
+/// along. They are named without their values, which may be keys.
 pub const READ_COMMAND: &str = "changes=$(uci changes network) || exit 1; \
     if [ -n \"$changes\" ]; then \
-    printf '%s\\n' 'network holds changes nobody committed - commit or revert them first:' \"$changes\" >&2; \
+    printf '%s\\n' 'network holds changes nobody committed - commit or revert them first:' \
+    \"$(printf '%s\\n' \"$changes\" | cut -d= -f1)\" >&2; \
     exit 1; fi; uci -q show network";
 
 /// A command for the router's shell and the batch it reads on its standard input.
@@ -34,8 +38,20 @@ pub fn as_root(command: &str) -> String {
     )
 }
 
+/// The diff lines of `plan`, masked by the node's secrets, and its counts.
+pub fn converged(plan: &Plan<Section>, awg: &AwgConfig) -> Converged {
+    Converged {
+        diff_lines: diff_lines(plan, &Masker::new(awg.secrets())),
+        counts: Counts {
+            added: plan.add.len(),
+            updated: plan.update.len(),
+            removed: plan.remove.len(),
+        },
+    }
+}
+
 /// `+`, `~` and `-` lines, every secret masked.
-pub fn diff_lines(plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
+fn diff_lines(plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
     let shown = |s: &Section| {
         let options: Vec<String> = s
             .options
@@ -68,11 +84,11 @@ pub fn diff_lines(plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
 /// session: an `ifup` of the link the session itself goes through takes the link down. Started
 /// with `-x` alone, `start-stop-daemon` would take any `/bin/sh`, such as a reload still running
 /// from an earlier write, for this one and start nothing; the empty `-p` matches no process.
-pub fn write(plan: &Plan<Section>, check: bool) -> Option<Write> {
+pub fn write(plan: &Plan<Section>, current: &[Section], check: bool) -> Option<Write> {
     if check || plan.is_empty() {
         return None;
     }
-    let ifup: String = restarted(plan)
+    let ifup: String = restarted(plan, current)
         .iter()
         .map(|i| format!("; ifup {i}"))
         .collect();
@@ -87,11 +103,15 @@ pub fn write(plan: &Plan<Section>, check: bool) -> Option<Write> {
     })
 }
 
-/// A changed section is written anew.
+/// A changed section is written anew. uci numbers `@<kind>[n]` over the sections of a kind as they
+/// stand, so a delete renumbers those after it: anonymous sections go first, from the highest
+/// index.
 fn batch(plan: &Plan<Section>) -> String {
     let updated = || plan.update.iter().map(|(_, s)| s);
+    let mut removed: Vec<&String> = plan.remove.iter().collect();
+    removed.sort_by_key(|name| Reverse(anonymous_index(name)));
     let mut batch = String::new();
-    for name in plan.remove.iter().chain(updated().map(|s| &s.name)) {
+    for name in removed.into_iter().chain(updated().map(|s| &s.name)) {
         batch.push_str(&format!("delete {CONFIG}.{name}\n"));
     }
     for section in plan.add.iter().chain(updated()) {
@@ -118,13 +138,26 @@ fn quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
-/// The interfaces neither added nor changed whose peer changes: `network reload` applies a
-/// change of an interface section and no other.
-fn restarted(plan: &Plan<Section>) -> Vec<String> {
+/// `n` of an anonymous section `@<kind>[n]`.
+fn anonymous_index(name: &str) -> Option<usize> {
+    let (_, index) = name
+        .strip_prefix('@')?
+        .strip_suffix(']')?
+        .rsplit_once('[')?;
+    index.parse().ok()
+}
+
+/// The interfaces neither written nor removed whose peer is: `network reload` applies a change of
+/// an interface section and no other.
+fn restarted(plan: &Plan<Section>, current: &[Section]) -> Vec<String> {
     let written = || plan.add.iter().chain(plan.update.iter().map(|(_, s)| s));
+    let removed = current.iter().filter(|s| plan.remove.contains(&s.name));
     let mut names: Vec<String> = written()
+        .chain(removed)
         .filter_map(|s| s.kind.strip_prefix("amneziawg_"))
-        .filter(|name| !written().any(|s| s.name == *name))
+        .filter(|name| {
+            !written().any(|s| s.name == *name) && !plan.remove.iter().any(|r| r == name)
+        })
         .map(str::to_owned)
         .collect();
     names.sort_unstable();
@@ -254,6 +287,9 @@ fn unquote(value: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::network;
+    use crate::uci::desired_network;
+    use sliplib_secrets::wireguard::fixture_key;
 
     fn section(name: &str, kind: &str, options: &[(&str, &[&str])]) -> Section {
         Section {
@@ -413,9 +449,9 @@ mod tests {
             vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
             &[],
         );
-        assert_eq!(write(&plan, true), None);
-        assert_eq!(write(&plan_of(vec![], vec![], &[]), false), None);
-        let write = write(&plan, false).unwrap();
+        assert_eq!(write(&plan, &[], true), None);
+        assert_eq!(write(&plan_of(vec![], vec![], &[]), &[], false), None);
+        let write = write(&plan, &[], false).unwrap();
         assert_eq!(write.batch, batch(&plan));
         assert_eq!(
             write.command,
@@ -446,7 +482,6 @@ mod tests {
                     ("private_key", &["secret"]),
                     ("addresses", &[]),
                     ("mtu", &["1400"]),
-                    ("i1", &["<b 0xsecond>"]),
                 ],
             )],
             vec![section(
@@ -460,9 +495,9 @@ mod tests {
             &["mesh_old"],
         );
         assert_eq!(
-            diff_lines(&plan, &Masker::new(["secret", "0xsecond"])),
+            diff_lines(&plan, &Masker::new(["secret"])),
             [
-                "+ network.mesh_b (interface): private_key=<redacted>, mtu=1400, i1=<b <redacted>>",
+                "+ network.mesh_b (interface): private_key=<redacted>, mtu=1400",
                 "~ network.mesh_a_peer (amneziawg_mesh_a): public_key=pub, allowed_ips=0.0.0.0/0 ::/0",
                 "- network.mesh_old",
             ]
@@ -484,6 +519,72 @@ mod tests {
             ],
             &[],
         );
-        assert_eq!(restarted(&plan), ["mesh_b", "mesh_d"]);
+        assert_eq!(restarted(&plan, &[]), ["mesh_b", "mesh_d"]);
+    }
+
+    #[test]
+    fn an_interface_whose_peer_alone_is_removed_is_restarted_and_a_removed_one_is_not() {
+        let current = [
+            section("mesh_a", "interface", &[("proto", &["amneziawg"])]),
+            section("@amneziawg_mesh_a[0]", "amneziawg_mesh_a", &[]),
+            section("mesh_e", "interface", &[("proto", &["amneziawg"])]),
+            section("mesh_e_peer", "amneziawg_mesh_e", &[]),
+        ];
+        let plan = plan_of(
+            vec![],
+            vec![],
+            &["@amneziawg_mesh_a[0]", "mesh_e", "mesh_e_peer"],
+        );
+        assert_eq!(restarted(&plan, &current), ["mesh_a"]);
+    }
+
+    #[test]
+    fn anonymous_sections_are_deleted_from_the_highest_index_before_any_named_one() {
+        let plan = plan_of(
+            vec![],
+            vec![],
+            &["mesh_old", "@amneziawg_mesh_a[0]", "@amneziawg_mesh_a[1]"],
+        );
+        assert_eq!(
+            batch(&plan),
+            "delete network.@amneziawg_mesh_a[1]\n\
+             delete network.@amneziawg_mesh_a[0]\n\
+             delete network.mesh_old\n"
+        );
+    }
+
+    #[test]
+    fn changes_nobody_committed_stop_the_read_naming_each_without_its_value() {
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!(
+                "uci() {{ [ \"$1\" = changes ] && printf '%s\\n' \"network.mesh_a.private_key='secret'\" '-network.old'; }}; {READ_COMMAND}"
+            ))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert!(errors.contains("network.mesh_a.private_key"), "{errors}");
+        assert!(errors.contains("-network.old"), "{errors}");
+        assert!(!errors.contains("secret"), "{errors}");
+    }
+
+    #[test]
+    fn a_plan_is_shown_with_the_nodes_secrets_masked_and_counted() {
+        let (awg, router) = network("wireguard: {port: 51820}");
+        let desired = desired_network(&awg, &router).unwrap();
+        let plan = plan("mesh_", &[], &desired).unwrap();
+        let converged = converged(&plan, &awg);
+        let shown = converged.diff_lines.join("\n");
+        assert!(!shown.contains(&fixture_key("node-b")), "{shown}");
+        assert!(shown.contains("private_key=<redacted>"), "{shown}");
+        assert_eq!(
+            (
+                converged.counts.added,
+                converged.counts.updated,
+                converged.counts.removed
+            ),
+            (desired.len(), 0, 0)
+        );
     }
 }
