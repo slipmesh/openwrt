@@ -54,6 +54,7 @@ packages: $(SDK)/.unpacked ## Build the packages for TARGET.
 	$(MAKE) -C $(SDK) package/compile
 	@$(APKS) | grep -c . | grep -qx $(words $(PACKAGES)) || { echo 'the SDK built not all of: $(PACKAGES)' >&2; exit 1; }
 	@$(APKS)
+	grep -c '^CONFIG_PACKAGE_kmod-.*=m' $(SDK)/.config; ls $(SDK)/bin/targets/*/*/packages/kmod-*.apk | wc -l
 
 APK  := $(abspath $(SDK)/staging_dir/host/bin/apk)
 REPO := build/repo/$(OPENWRT_VERSION)/$(TARGET)
