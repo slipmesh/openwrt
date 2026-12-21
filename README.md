@@ -87,7 +87,7 @@ administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
 ## Pins
 
 - [`Makefile`](Makefile): the OpenWrt release, `OPENWRT_VERSION`.
-- [`package/amneziawg`](package/amneziawg): the module's version and checksum, `AWG_REF` and
+- [`package/kmod-amneziawg`](package/kmod-amneziawg): the module's version and checksum, `AWG_REF` and
   `PKG_HASH` in its `Makefile`, and its patches. They are those of
   [talos-kernel](https://github.com/slipmesh/talos-kernel): change both together, so that a router
   runs the module the Talos nodes run. Its patch 0004 is left out: it needs Linux 6.16, and OpenWrt
@@ -96,7 +96,8 @@ administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
 - [`package/amneziawg-tools`](package/amneziawg-tools): the version of `awg` and its checksum,
   `PKG_VERSION` and `PKG_HASH`. Raise `PKG_RELEASE` with any change that keeps `PKG_VERSION`.
 - [`package/luci-proto-amneziawg`](package/luci-proto-amneziawg): LuCI's `luci-proto-wireguard` at the
-  revision of LuCI that `PKG_VERSION` names, `luci-base`'s version in the OpenWrt release. Its
+  revision of LuCI that `PKG_VERSION` names: that of the OpenWrt release's `feeds.conf.default`, as
+  `luci.mk` names it, `YY.DDD.SSSSS~hash` from its commit time in UTC. Its
   `PKG_RELEASE` goes as `amneziawg-tools`'s.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has

@@ -35,7 +35,8 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 	tar --zstd -xf $< -C $(@D) --strip-components=1
 	touch $@
 
-PACKAGES := kmod-amneziawg amneziawg-tools luci-proto-amneziawg
+# A directory of package/ is named as the package it builds.
+PACKAGES := $(notdir $(wildcard package/*))
 APKS      = find $(SDK)/bin \( $(foreach p,$(PACKAGES),-name '$(p)-[0-9]*.apk' -o) -false \)
 
 # Left to its defaults, the SDK builds every package it has.

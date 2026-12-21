@@ -1,7 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-proto-amneziawg
-# luci-base's version in OpenWrt 25.12.7: the LuCI revision the files are taken from.
+# The LuCI revision of OpenWrt 25.12.7's feeds.conf.default, which the files are taken from, as
+# luci.mk names one: YY.DDD.SSSSS~hash, its commit time in UTC.
 PKG_VERSION:=26.351.65177~4574ce5
 PKG_RELEASE:=1
 
