@@ -35,15 +35,19 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 	tar --zstd -xf $< -C $(@D) --strip-components=1
 	touch $@
 
+PACKAGES := kmod-amneziawg amneziawg-tools
+APKS      = find $(SDK)/bin \( $(foreach p,$(PACKAGES),-name '$(p)-[0-9]*.apk' -o) -false \)
+
 # Left to its defaults, the SDK builds every package it has.
-.PHONY: module
-module: $(SDK)/.unpacked ## Build kmod-amneziawg for TARGET.
-	cp -r package/amneziawg $(SDK)/package/
-	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_kmod-amneziawg=m > $(SDK)/.config
+.PHONY: packages
+packages: $(SDK)/.unpacked ## Build the packages for TARGET.
+	cp -r package/amneziawg package/amneziawg-tools $(SDK)/package/
+	printf '%s\n' '# CONFIG_ALL is not set' $(foreach p,$(PACKAGES),CONFIG_PACKAGE_$(p)=m) > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
-	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -delete 2>/dev/null || true
-	$(MAKE) -C $(SDK) package/amneziawg/compile
-	@find $(SDK)/bin -name 'kmod-amneziawg-*.apk' | grep .
+	$(APKS) -delete 2>/dev/null || true
+	$(MAKE) -C $(SDK) package/amneziawg/compile package/amneziawg-tools/compile
+	@$(APKS) | grep -c . | grep -qx $(words $(PACKAGES)) || { echo 'the SDK built not all of: $(PACKAGES)' >&2; exit 1; }
+	@$(APKS)
 
 APK  := $(abspath $(SDK)/staging_dir/host/bin/apk)
 REPO := build/repo/$(OPENWRT_VERSION)/$(TARGET)
@@ -56,10 +60,10 @@ endif
 
 # Signs with the SDK's apk: apk 3 is seldom on the build machine.
 .PHONY: repo
-repo: ## After module, sign an index of TARGET's packages with KEY into build/repo, check it with PUBKEY.
+repo: ## After packages, sign an index of TARGET's packages with KEY into build/repo, check it with PUBKEY.
 	rm -rf $(REPO) && mkdir -p $(REPO)
-	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -exec cp -t $(REPO) {} + 2>/dev/null || true
-	@ls $(REPO)/*.apk >/dev/null 2>&1 || { echo 'no package for $(TARGET): run make module first' >&2; exit 1; }
+	$(APKS) -exec cp -t $(REPO) {} + 2>/dev/null || true
+	@ls $(REPO)/*.apk >/dev/null 2>&1 || { echo 'no package for $(TARGET): run make packages first' >&2; exit 1; }
 	cd $(REPO) && $(APK) mkndx --allow-untrusted --sign $(abspath $(KEY)) --output packages.adb *.apk
 	rm -rf build/repo-keys && mkdir -p build/repo-keys && cp $(PUBKEY) build/repo-keys/
 	$(APK) verify --keys-dir $(abspath build/repo-keys) $(REPO)/packages.adb
