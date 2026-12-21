@@ -81,9 +81,18 @@ proto_amneziawg_setup() {
 	wg_config="${wg_config}PrivateKey=${private_key}\n"
 	[ -n "${listen_port}" ]	&& wg_config="${wg_config}ListenPort=${listen_port}\n"
 	[ -n "${fwmark}" ]		&& wg_config="${wg_config}FwMark=${fwmark}\n"
+	# printf %b below would turn a backslash sequence into a line of its own.
 	local option value
 	for option in ${AWG_OPTIONS}; do
 		config_get value "${config}" "${option%%:*}"
+		case "${value}" in
+			*\\*)
+				echo "Option ${option%%:*} of ${config} holds a backslash, which no AmneziaWG value has"
+				sleep 5
+				proto_setup_failed "${config}"
+				exit 1
+				;;
+		esac
 		[ -n "${value}" ] && wg_config="${wg_config}${option#*:}=${value}\n"
 	done
 
