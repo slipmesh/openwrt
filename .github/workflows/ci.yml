@@ -32,6 +32,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - run: make module TARGET=${{ matrix.target }}
+
       - name: Signing key
         env:
           APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
@@ -47,9 +49,7 @@ jobs:
             openssl ec -in "$RUNNER_TEMP/key.pem" -pubout -out "$RUNNER_TEMP/pub.pem"
           fi
 
-      - run: >-
-          make repo TARGET=${{ matrix.target }}
-          KEY="$RUNNER_TEMP/key.pem" PUBKEY="$RUNNER_TEMP/pub.pem"
+      - run: make repo TARGET=${{ matrix.target }} KEY="$RUNNER_TEMP/key.pem" PUBKEY="$RUNNER_TEMP/pub.pem"
 
       - run: rm -f "$RUNNER_TEMP/key.pem"
         if: always()
@@ -72,6 +72,11 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     concurrency:
       group: gh-pages
       cancel-in-progress: false
@@ -87,7 +92,8 @@ jobs:
           merge-multiple: true
           path: repo
 
-      # Replaces the directories built here and keeps those of other OpenWrt releases.
+      # gh-pages keeps the directories of earlier OpenWrt releases. An index is signed anew in every
+      # run, so a directory whose packages are unchanged keeps the index it has.
       - name: Commit to gh-pages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,12 +106,31 @@ jobs:
             git checkout -q --orphan gh-pages
           fi
           (cd ../repo && find . -name packages.adb -printf '%h\n') | while read -r dir; do
+            if [ -d "$dir" ] && diff -q <(cd "$dir" && sha256sum -- *.apk) <(cd ../repo/"$dir" && sha256sum -- *.apk) >/dev/null; then
+              continue
+            fi
             rm -rf "$dir" && mkdir -p "$dir" && cp ../repo/"$dir"/* "$dir"/
           done
           mkdir -p keys && cp ../src/keys/slipmesh-openwrt.pem keys/
-          touch .nojekyll
           git add -A
-          git diff --cached --quiet && exit 0
-          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
-            commit -q -m "publish ${GITHUB_SHA}"
-          git push -q origin gh-pages
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "main has moved on from ${GITHUB_SHA}: its own run publishes" >&2
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+              commit -q -m "publish ${GITHUB_SHA}"
+            git push -q origin gh-pages
+          fi
+          rm -rf .git
+        id: commit
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.commit.outputs.stale != 'true'
+        with:
+          path: site
+
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: steps.commit.outputs.stale != 'true'
+        id: deploy

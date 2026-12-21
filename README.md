@@ -16,32 +16,40 @@ make help                          # the targets there are
 make module TARGET=armsr/armv8     # mediatek/filogic when left out
 ```
 
-The last line printed is the path of the package. `make repo` adds a signed index of it, in
-`build/repo/<release>/<target>/<subtarget>/`, and needs the keys: `KEY=` the private, `PUBKEY=` the
-public one, against which it checks the index.
+The last line printed is the path of the package. After it, `make repo` signs an index of it into
+`build/repo/<release>/<target>/<subtarget>/` with `KEY=`, the private key, and checks the index with
+`PUBKEY=`, the public one.
 
 ## Installing
 
 [CI](.github/workflows/ci.yml) publishes the packages of `main`, signed, at
 `https://slipmesh.github.io/openwrt/<release>/<target>/<subtarget>/`. Directories of earlier OpenWrt
 releases stay there. A package fits one OpenWrt release and one target: `apk` refuses it on another
-kernel. On the router, with its own release and target:
+kernel. On the router:
 
 ```sh
+. /etc/openwrt_release
 wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
-echo https://slipmesh.github.io/openwrt/25.12.7/mediatek/filogic/packages.adb \
+echo "https://slipmesh.github.io/openwrt/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
   > /etc/apk/repositories.d/slipmesh.list
 apk update && apk add kmod-amneziawg
 ```
 
-The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. After an
-upgrade of OpenWrt, write the new release into `slipmesh.list`.
+The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. An upgrade of
+OpenWrt keeps neither file nor the module: run these lines again after it.
 
 ## Signing
 
 The private key is the repository secret `APK_SIGNING_KEY`, the public one is in `keys/`. Pull
-requests sign with a throwaway key. A new key replaces both and the file in `/etc/apk/keys` of every
-router.
+requests sign with a throwaway key. A pair is made with:
+
+```sh
+openssl ecparam -name prime256v1 -genkey -noout -out private-key.pem
+openssl ec -in private-key.pem -pubout -out keys/slipmesh-openwrt.pem
+```
+
+A new key replaces both and the file in `/etc/apk/keys` of every router. The repository's
+administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
 
 ## Pins
 

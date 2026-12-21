@@ -41,6 +41,7 @@ module: $(SDK)/.unpacked ## Build kmod-amneziawg for TARGET.
 	cp -r package/amneziawg $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' CONFIG_PACKAGE_kmod-amneziawg=m > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
+	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -delete 2>/dev/null || true
 	$(MAKE) -C $(SDK) package/amneziawg/compile
 	@find $(SDK)/bin -name 'kmod-amneziawg-*.apk' | grep .
 
@@ -53,11 +54,12 @@ ifneq ($(filter repo,$(MAKECMDGOALS)),)
   endif
 endif
 
-# The router's own apk has no mkndx: the index is signed with the SDK's.
+# Signs with the SDK's apk: apk 3 is seldom on the build machine.
 .PHONY: repo
-repo: module ## Sign an index of TARGET's packages with KEY into build/repo, check it with PUBKEY.
+repo: ## After module, sign an index of TARGET's packages with KEY into build/repo, check it with PUBKEY.
 	rm -rf $(REPO) && mkdir -p $(REPO)
-	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -exec cp -t $(REPO) {} +
+	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -exec cp -t $(REPO) {} + 2>/dev/null || true
+	@ls $(REPO)/*.apk >/dev/null 2>&1 || { echo 'no package for $(TARGET): run make module first' >&2; exit 1; }
 	cd $(REPO) && $(APK) mkndx --allow-untrusted --sign $(abspath $(KEY)) --output packages.adb *.apk
 	rm -rf build/repo-keys && mkdir -p build/repo-keys && cp $(PUBKEY) build/repo-keys/
 	$(APK) verify --keys-dir $(abspath build/repo-keys) $(REPO)/packages.adb
