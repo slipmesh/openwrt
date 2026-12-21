@@ -53,6 +53,8 @@ config interface 'awg_east'
     option listen_port '51820'
     list addresses '192.0.2.1/31'
     option jc '4'
+    option jmin '10'
+    option jmax '50'
     option h1 '100000-100100'
 
 config amneziawg_awg_east
@@ -63,6 +65,8 @@ config amneziawg_awg_east
 ```
 
 The device takes the name of the interface: letters, digits and `_`, at most 15 of them.
+`service network reload` sees a change of the interface section alone: after changing a peer, run
+`ifup <interface>`.
 
 ## Signing
 
@@ -87,7 +91,7 @@ administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
   25.12 has 6.12. Raise `PKG_RELEASE` with a change of the patches alone: `apk upgrade` goes by the
   version.
 - [`package/amneziawg-tools`](package/amneziawg-tools): the version of `awg` and its checksum,
-  `PKG_VERSION` and `PKG_HASH`. Raise `PKG_RELEASE` with a change of its `files/` alone.
+  `PKG_VERSION` and `PKG_HASH`. Raise `PKG_RELEASE` with any change that keeps `PKG_VERSION`.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has
   the checksum and the file name: write `<target>/<subtarget>/` before the name. A new target is a

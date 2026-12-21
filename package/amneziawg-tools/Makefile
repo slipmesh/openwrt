@@ -9,7 +9,7 @@ PKG_SOURCE_URL:=https://github.com/amnezia-vpn/amneziawg-tools/archive
 PKG_SOURCE_URL_FILE:=v$(PKG_VERSION).tar.gz
 PKG_HASH:=dbd8ce0748d835d18f30bb76720246b7bfc80bd09cd17c379b1c59f683a18493
 
-PKG_LICENSE:=GPL-2.0
+PKG_LICENSE:=GPL-2.0-only Apache-2.0
 PKG_LICENSE_FILES:=COPYING
 
 PKG_BUILD_PARALLEL:=1
@@ -26,9 +26,6 @@ define Package/amneziawg-tools
   URL:=https://github.com/amnezia-vpn/amneziawg-tools
   TITLE:=AmneziaWG userspace control program (awg)
   DEPENDS:=+kmod-amneziawg
-  # ip-tiny or ip-full: busybox ip knows no link type amneziawg. Neither is in the SDK, and OpenWrt
-  # takes no name here without a version.
-  EXTRA_DEPENDS:=ip (>=0)
 endef
 
 define Package/amneziawg-tools/description

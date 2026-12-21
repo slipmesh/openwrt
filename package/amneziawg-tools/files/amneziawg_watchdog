@@ -4,7 +4,7 @@
 # Copyright (C) 2018 Aleksandr V. Piskunov <aleksandr.v.piskunov@gmail.com>.
 # Copyright (C) 2015-2018 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
 #
-# Changed for AmneziaWG: awg, proto amneziawg, peer sections amneziawg_<interface>.
+# Changed for AmneziaWG in 2026: awg, proto amneziawg, peer sections amneziawg_<interface>.
 #
 # This watchdog script tries to re-resolve hostnames for inactive AmneziaWG peers.
 # Use it for peers with a frequently changing dynamic IP.
