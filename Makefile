@@ -37,24 +37,19 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 
 # A directory of package/ is named as the package it builds.
 PACKAGES := $(notdir $(wildcard package/*))
-space    := $(subst ,, )
 APKS      = find $(SDK)/bin \( $(foreach p,$(PACKAGES),-name '$(p)-[0-9]*.apk' -o) -false \)
 
-# Left to its defaults, the SDK builds every package it has, and its Config-build.in selects every
-# module the release built: package/kernel/linux packs whatever stays selected, once per goal on the
-# command line. Our packages select what they need again.
+# Left to its defaults, the SDK builds every package it has. It runs each goal in a make of its own,
+# and each redoes package/kernel/linux.
 .PHONY: packages
 packages: $(SDK)/.unpacked ## Build the packages for TARGET.
 	cp -r package/* $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' $(foreach p,$(PACKAGES),CONFIG_PACKAGE_$(p)=m) > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
-	sed -i -E '/^CONFIG_PACKAGE_($(subst $(space),|,$(PACKAGES)))=m$$/!s/^CONFIG_PACKAGE_(.+)=m$$/# CONFIG_PACKAGE_\1 is not set/' $(SDK)/.config
-	$(MAKE) -C $(SDK) defconfig
 	$(APKS) -delete 2>/dev/null || true
 	$(MAKE) -C $(SDK) package/compile
 	@$(APKS) | grep -c . | grep -qx $(words $(PACKAGES)) || { echo 'the SDK built not all of: $(PACKAGES)' >&2; exit 1; }
 	@$(APKS)
-	grep -c '^CONFIG_PACKAGE_kmod-.*=m' $(SDK)/.config; ls $(SDK)/bin/targets/*/*/packages/kmod-*.apk | wc -l
 
 APK  := $(abspath $(SDK)/staging_dir/host/bin/apk)
 REPO := build/repo/$(OPENWRT_VERSION)/$(TARGET)
