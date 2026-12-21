@@ -5,6 +5,7 @@ OpenWrt packages for a router that is a node of a [slipmesh](https://github.com/
 | package | what it is |
 | --- | --- |
 | `kmod-amneziawg` | the AmneziaWG kernel module, with fixes from Linux's WireGuard |
+| `amneziawg-tools` | `awg`, the netifd protocol `amneziawg` and `amneziawg_watchdog` |
 
 ## Building
 
@@ -13,10 +14,10 @@ Needs x86_64 Linux, the only one OpenWrt publishes its SDK for, with `curl`, `zs
 
 ```sh
 make help                          # the targets there are
-make module TARGET=armsr/armv8     # mediatek/filogic when left out
+make packages TARGET=armsr/armv8   # mediatek/filogic when left out
 ```
 
-The last line printed is the path of the package. After it, `make repo` signs an index of it into
+The last lines printed are the paths of the packages. After them, `make repo` signs an index of them into
 `build/repo/<release>/<target>/<subtarget>/` with `KEY=`, the private key, and checks the index with
 `PUBKEY=`, the public one.
 
@@ -31,11 +32,37 @@ kernel. On the router, with its own release and target:
 wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
 echo https://slipmesh.github.io/openwrt/25.12.7/mediatek/filogic/packages.adb \
   > /etc/apk/repositories.d/slipmesh.list
-apk update && apk add kmod-amneziawg
+apk update && apk add amneziawg-tools
 ```
 
 The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. An upgrade of
-OpenWrt keeps neither file nor the module: run these lines again after it, with the new release.
+OpenWrt keeps neither file nor the packages: run these lines again after it, with the new release.
+
+## Configuring
+
+`amneziawg-tools` is OpenWrt's `wireguard-tools` for AmneziaWG: an interface takes the options of
+[`proto wireguard`](https://openwrt.org/docs/guide-user/network/tunneling_interface_protocols) with
+`proto amneziawg`, and its peers are sections `amneziawg_<interface>`. The parameters of AmneziaWG
+are options of the interface, under the names that `AWG_OPTIONS` in
+[`amneziawg.sh`](package/amneziawg-tools/files/amneziawg.sh) maps to the keys of `awg`:
+
+```text
+config interface 'awg_east'
+    option proto 'amneziawg'
+    option private_key '<private key>'
+    option listen_port '51820'
+    list addresses '192.0.2.1/31'
+    option jc '4'
+    option h1 '100000-100100'
+
+config amneziawg_awg_east
+    option public_key '<public key of east>'
+    option endpoint_host '203.0.113.2'
+    option endpoint_port '51820'
+    list allowed_ips '0.0.0.0/0'
+```
+
+The device takes the name of the interface: letters, digits and `_`, at most 15 of them.
 
 ## Signing
 
@@ -59,6 +86,8 @@ administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
   runs the module the Talos nodes run. Its patch 0004 is left out: it needs Linux 6.16, and OpenWrt
   25.12 has 6.12. Raise `PKG_RELEASE` with a change of the patches alone: `apk upgrade` goes by the
   version.
+- [`package/amneziawg-tools`](package/amneziawg-tools): the version of `awg` and its checksum,
+  `PKG_VERSION` and `PKG_HASH`. Raise `PKG_RELEASE` with a change of its `files/` alone.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has
   the checksum and the file name: write `<target>/<subtarget>/` before the name. A new target is a
@@ -69,4 +98,7 @@ Delete `build/` after changing a pin.
 ## License
 
 MIT or Apache-2.0, at your option: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE). The
-module the build downloads and packages is GPL-2.0, and so are the patches to it.
+module and `awg` the build downloads and packages are GPL-2.0, and so are the patches to the module.
+[`amneziawg.sh`](package/amneziawg-tools/files/amneziawg.sh) is Apache-2.0 and
+[`amneziawg_watchdog`](package/amneziawg-tools/files/amneziawg_watchdog) GPL-2.0: both are OpenWrt's
+files for WireGuard, changed for AmneziaWG.
