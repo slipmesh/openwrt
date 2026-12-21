@@ -13,20 +13,15 @@ pub fn run(cli: &Cli) -> anyhow::Result<Plan> {
         slipmesh::read_node(&cli.inputs, &cli.node).context("failed to read the node's configs")?;
     let desired = uci::desired_network(&configs.awg, &configs.router)?;
     let router = Router::from_env()?;
-    let current = plan::parse_show(&router.run("uci -q show network", "")?)?;
-    let plan = plan::plan(&uci::prefix(&configs.awg), &current, &desired);
-    if cli.applies() && !plan.is_empty() {
-        let restart: String = plan
-            .restarted()
-            .iter()
-            .map(|i| format!(" && ifup {i}"))
-            .collect();
-        router
-            .run(
-                &format!("uci batch && /etc/init.d/network reload{restart}"),
-                &plan.batch()?,
-            )
-            .context("failed to change the router's network")?;
+    let shown = router
+        .run(plan::READ_COMMAND, "")
+        .context("failed to read the router's network")?;
+    let current = plan::parse_show(&shown)?;
+    let plan = plan::plan(&uci::prefix(&configs.awg), &current, &desired)?;
+    if let Some(write) = plan.write(cli.check) {
+        router.run(&write.command, &write.batch).context(
+            "failed to change the router's network - if ssh broke off, the commit may have gone through: see with --check",
+        )?;
     }
     Ok(plan)
 }

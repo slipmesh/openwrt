@@ -98,16 +98,21 @@ SLIPMESH_OPENWRT_HOST=root@192.0.2.1 slipmesh-openwrt --node=node-b [--check] [-
   prompt.
 
 The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Installing](#installing)). The tool
-owns these sections of `network`, and adds, rewrites or removes them:
+owns these sections of `network`, and adds, rewrites or removes them; a section of another kind
+under one of their names stops the run:
 
 - per link of the node, the interface `<prefix><peer>` of `proto amneziawg` and its peer section
-  `<prefix><peer>_peer`, where `<prefix>` is `mesh.interface_prefix` and every `-` of both becomes
-  `_`: a link of type `wireguard` is an AmneziaWG interface without obfuscation;
+  `<prefix><peer>_peer` of type `amneziawg_<prefix><peer>`, where `<prefix>` is
+  `mesh.interface_prefix` and every `-` of both becomes `_`: a link of type `wireguard` is an
+  AmneziaWG interface without obfuscation;
 - `router_lo`, the node's loopback addresses on `lo`. On a device without carrier, such as a bridge
   without ports, IPv6 addresses stay tentative and OSPF leaves it out, and the netifd of OpenWrt
   25.12 creates no dummy device.
 
-After writing, it runs `service network reload`, and `ifup` for an interface whose peer changed.
+It stops while `network` holds changes nobody committed (`uci changes network`), since its commit
+would take them along. After the commit it starts `service network reload`, and `ifup` for an
+interface whose peer alone changed, detached from the SSH session, which a link it restarts may
+carry. If the session breaks off, the commit may have gone through: rerun with `--check`.
 
 ## Signing
 

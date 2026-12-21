@@ -1,7 +1,7 @@
-# `ssh` and `run` reach the router over the system's ssh: only a live router tells a call from none.
-# What is read from it, planned and sent is decided apart from them, and tested.
+# Running ssh and the pipeline that calls it reach a router: only a live one tells a call from
+# none. What is read from it, planned and sent is decided apart from them, and tested.
 exclude_re = [
-    "src/ssh.rs:",
+    "src/ssh.rs:.* Router::(run|from_env)",
     "src/run.rs:",
     "src/main.rs:.*replace main -> ",
 ]

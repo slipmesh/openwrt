@@ -41,6 +41,15 @@ impl Section {
         self
     }
 
+    /// An option's value, or its first: `uci show` prints a one-value option as a list.
+    pub fn value(&self, option: &str) -> Option<&str> {
+        let (_, value) = self.options.iter().find(|(o, _)| o == option)?;
+        match value {
+            Value::One(v) => Some(v),
+            Value::List(v) => v.first().map(String::as_str),
+        }
+    }
+
     fn list(mut self, option: &str, values: impl IntoIterator<Item = String>) -> Self {
         self.options
             .push((option.to_owned(), Value::List(values.into_iter().collect())));
@@ -48,10 +57,18 @@ impl Section {
     }
 }
 
-/// The sections of `network` this tool owns: the links' interfaces and peers, named with the
-/// prefix, and the loopbacks' interface.
-pub fn owns(prefix: &str, section: &str) -> bool {
-    section.starts_with(prefix) || section == ROUTER_LO
+/// The sections of `network` this tool owns: the interfaces of `proto amneziawg` named with the
+/// prefix, the peers of those, and the loopbacks' interface.
+pub fn owns(prefix: &str, section: &Section) -> bool {
+    match section.kind.strip_prefix("amneziawg_") {
+        Some(interface) => interface.starts_with(prefix),
+        None => {
+            section.name == ROUTER_LO
+                || section.kind == "interface"
+                    && section.name.starts_with(prefix)
+                    && section.value("proto") == Some("amneziawg")
+        }
+    }
 }
 
 /// The links' prefix as a UCI name: a section name holds no `-`.
@@ -59,13 +76,24 @@ pub fn prefix(awg: &AwgConfig) -> String {
     awg.interface_prefix.as_str().replace('-', "_")
 }
 
-/// The interface of a link: netifd names the device after its section, and a section name holds
-/// only letters, digits and `_`.
-fn interface_name(entry: &InterfaceEntry) -> anyhow::Result<String> {
-    let name = entry.name.replace('-', "_");
-    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+/// A UCI section name holds only letters, digits and `_`, and starts with no digit.
+fn is_section_name(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The interface of a link: netifd names the device after its section.
+fn interface_name(awg: &AwgConfig, entry: &InterfaceEntry) -> anyhow::Result<String> {
+    let prefix = awg.interface_prefix.as_str();
+    if !is_section_name(&prefix.replace('-', "_")) {
         bail!(
-            "the link's interface {:?} would be {name:?}, and a UCI section name holds only letters, digits and `_` - rename the node",
+            "mesh.interface_prefix {prefix:?} starts no UCI section name, which holds only letters, digits and `_` and starts with no digit - change the prefix"
+        );
+    }
+    let name = entry.name.replace('-', "_");
+    if !is_section_name(&name) {
+        bail!(
+            "the link's interface {:?} would be {name:?}, and a UCI section name holds only letters, digits and `_` and starts with no digit - rename the node",
             entry.name
         );
     }
@@ -75,7 +103,7 @@ fn interface_name(entry: &InterfaceEntry) -> anyhow::Result<String> {
 pub fn desired_network(awg: &AwgConfig, router: &RouterConfig) -> anyhow::Result<Vec<Section>> {
     let mut sections = vec![router_lo(router)];
     for entry in &awg.interfaces {
-        let name = interface_name(entry)?;
+        let name = interface_name(awg, entry)?;
         sections.push(interface(&name, entry)?);
         for peer in &entry.peers {
             sections.push(
@@ -186,7 +214,7 @@ fn split_endpoint(endpoint: &str) -> anyhow::Result<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{configs, fixture_with, network, wg_key};
+    use crate::test_support::{configs, fixture, fixture_with, network, wg_key};
 
     fn one(section: &Section, option: &str) -> Option<String> {
         section.options.iter().find_map(|(o, v)| match v {
@@ -312,12 +340,45 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_owns_the_prefixed_sections_and_router_lo() {
-        assert!(owns("mesh_", "mesh_node_a"));
-        assert!(owns("mesh_", "mesh_node_a_peer"));
-        assert!(owns("mesh_", "router_lo"));
-        assert!(!owns("mesh_", "loopback"));
-        assert!(!owns("mesh_", "lan"));
-        assert!(!owns("mesh_", "wan6"));
+    fn the_tool_owns_its_amneziawg_interfaces_their_peers_and_router_lo() {
+        let section = |name: &str, kind: &str, proto: Option<&str>| Section {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            options: proto
+                .map(|p| vec![("proto".to_owned(), Value::One(p.to_owned()))])
+                .unwrap_or_default(),
+        };
+        assert!(owns(
+            "mesh_",
+            &section("mesh_a", "interface", Some("amneziawg"))
+        ));
+        assert!(owns(
+            "mesh_",
+            &section("mesh_a_peer", "amneziawg_mesh_a", None)
+        ));
+        assert!(owns(
+            "mesh_",
+            &section("@amneziawg_mesh_a[0]", "amneziawg_mesh_a", None)
+        ));
+        assert!(owns(
+            "mesh_",
+            &section("router_lo", "interface", Some("static"))
+        ));
+        assert!(!owns(
+            "mesh_",
+            &section("mesh_vpn", "interface", Some("wireguard"))
+        ));
+        assert!(!owns("mesh_", &section("mesh_br", "device", None)));
+        assert!(!owns("mesh_", &section("wg_peer", "amneziawg_wg0", None)));
+        assert!(!owns("mesh_", &section("lan", "interface", Some("static"))));
+    }
+
+    #[test]
+    fn a_prefix_that_starts_no_section_name_is_refused_naming_the_prefix() {
+        let text = fixture("wireguard: {port: 51820}")
+            .replace("interface_prefix: mesh-", "interface_prefix: 2nd-");
+        let (awg, router) = configs(&text, "node-b");
+        let error = desired_network(&awg, &router).unwrap_err().to_string();
+        assert!(error.contains("mesh.interface_prefix \"2nd-\""), "{error}");
     }
 }

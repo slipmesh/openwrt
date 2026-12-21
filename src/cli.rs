@@ -29,33 +29,3 @@ pub struct Cli {
     #[arg(long = "in", num_args = 1.., required = true)]
     pub inputs: Vec<PathBuf>,
 }
-
-impl Cli {
-    pub fn applies(&self) -> bool {
-        !self.check
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parsed(args: &[&str]) -> Cli {
-        let base = [
-            "slipmesh-openwrt",
-            "--node",
-            "node-b",
-            "--in",
-            "slipmesh.yaml",
-        ];
-        Cli::try_parse_from([&base[..], args].concat()).unwrap()
-    }
-
-    #[test]
-    fn a_check_run_never_applies_and_any_other_run_does() {
-        assert!(!parsed(&["--check"]).applies());
-        assert!(!parsed(&["--check", "--diff"]).applies());
-        assert!(parsed(&[]).applies());
-        assert!(parsed(&["--diff"]).applies());
-    }
-}
