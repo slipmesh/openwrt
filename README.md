@@ -21,10 +21,11 @@ The packages are in `build/<target>/packages`.
 
 ## Installing
 
-The packages fit one OpenWrt release and one target: `apk` refuses the module on another kernel.
+The packages fit one OpenWrt release and one target: `apk` refuses the module on another kernel. In
+`build/<target>/packages`:
 
 ```sh
-ssh root@router1 mkdir -p /tmp/slipmesh
+ssh root@router1 'rm -rf /tmp/slipmesh && mkdir /tmp/slipmesh'
 scp -O kmod-amneziawg-*.apk slipmesh-*.apk root@router1:/tmp/slipmesh/
 ssh root@router1 'apk update && apk add --allow-untrusted /tmp/slipmesh/*.apk'
 ```
@@ -63,19 +64,36 @@ service firewall reload
 ## Running
 
 The service reads three files in `/etc/talos-extensions`: `mesh.yaml` for `mesh`, `router.yaml` and
-the BIRD template `router.conf.j2` for `router`. No tool writes them for an `openwrt` node yet. A
-daemon starts once its files are there; after changing one:
+the BIRD template `router.conf.j2` for `router`. `mesh.yaml` holds the node's private key. A daemon
+whose files are missing is not started; once they are there, it starts on the next `reload`,
+`restart` or boot.
+
+No tool writes the files for an `openwrt` node yet. The generator of
+[talos-extensions](https://github.com/slipmesh/talos-extensions) writes the same ones for a `talos`
+node, so write the router's node as `platform: talos` in the files of `slipmesh.yaml`, then, with
+[yq](https://github.com/mikefarah/yq):
 
 ```sh
-service slipmesh reload    # restarts the daemon whose files changed
+slipmesh-taloscfg generate --in slipmesh.yaml --node router1
+for file in mesh.yaml router.yaml router.conf.j2; do
+  yq "select(.kind == \"ExtensionServiceConfig\") | .configFiles[] |
+      select(.mountPath == \"/etc/talos-extensions/$file\") | .content" patches/router1.yaml > "$file"
+done
+ssh root@router1 mkdir -p /etc/talos-extensions
+scp -O mesh.yaml router.yaml router.conf.j2 root@router1:/etc/talos-extensions/
+ssh root@router1 'chmod 600 /etc/talos-extensions/mesh.yaml && service slipmesh reload'
+```
+
+```sh
+service slipmesh reload    # starts what is new, restarts the daemon whose files changed
 logread -e slipmesh        # what they log
 birdc show protocols       # from the package bird3c
 ```
 
-It turns off the service `bird` of the package `bird3`: the two would share one control socket. After
-an upgrade of `bird3` run `service slipmesh restart`.
-
-Removing the package stops the daemons; the links' interfaces and `router-lo` stay until a reboot.
+The service turns off the service `bird` of the package `bird3`: the two would share one control
+socket. An `apk upgrade` that touches `bird3` starts that one again, even turned off: run
+`service slipmesh restart` right after it. Removing the package leaves `bird` turned off, stops the
+daemons, and leaves the links' interfaces and `router-lo` until a reboot.
 
 ## Pins
 
