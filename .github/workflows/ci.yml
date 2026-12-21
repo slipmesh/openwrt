@@ -13,6 +13,9 @@ permissions:
   contents: read
 
 jobs:
+  rust:
+    uses: slipmesh/.github/.github/workflows/rust.yml@v4.0.3
+
   module:
     name: module (${{ matrix.target }})
     # OpenWrt publishes its SDK for x86_64 alone.

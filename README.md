@@ -1,6 +1,7 @@
 # openwrt
 
-OpenWrt packages for a router that is a node of a [slipmesh](https://github.com/slipmesh) network.
+OpenWrt packages for a router that is a node of a [slipmesh](https://github.com/slipmesh) network,
+and `slipmesh-openwrt`, which configures such a router from `slipmesh.yaml`.
 
 | package | what it is |
 | --- | --- |
@@ -70,6 +71,43 @@ config amneziawg_awg_east
 The device takes the name of the interface: letters, digits and `_`, at most 15 of them.
 `service network reload` sees a change of the interface section alone: after changing a peer, run
 `ifup <interface>`.
+
+## slipmesh-openwrt
+
+A one-shot tool for the workstation: it computes the router's node in the files of `slipmesh.yaml`
+with [`sliplib-mesh`](https://github.com/slipmesh/sliplib), reads the router's `network` config over
+SSH, writes what differs with `uci batch` and exits. Install it with Rust's `cargo`:
+
+```sh
+cargo install --locked --git https://github.com/slipmesh/openwrt slipmesh-openwrt
+```
+
+```sh
+SLIPMESH_OPENWRT_HOST=root@192.0.2.1 slipmesh-openwrt --node=node-b [--check] [--diff] --in mesh.yaml secrets.yaml
+```
+
+- `--node` - the router's node in the files, a node of `platform: openwrt`.
+- `--in` - the files of `slipmesh.yaml` as plain text, one or several, laid over each other as
+  sliplib's
+  [several files](https://github.com/slipmesh/sliplib/blob/main/docs/slipmesh-yaml.md#several-files)
+  says. They hold every node's private key: decrypt them for the run and remove the plaintext after.
+- `--check` - compute the diff but don't apply it.
+- `--diff` - print the sections it adds, changes and removes, keys hidden.
+- `SLIPMESH_OPENWRT_HOST` - the destination of `ssh`: `[user@]host` or a host of `~/.ssh/config`,
+  which also gives the port and the key. `ssh` runs with `BatchMode`: the key has to work without a
+  prompt.
+
+The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Installing](#installing)). The tool
+owns these sections of `network`, and adds, rewrites or removes them:
+
+- per link of the node, the interface `<prefix><peer>` of `proto amneziawg` and its peer section
+  `<prefix><peer>_peer`, where `<prefix>` is `mesh.interface_prefix` and every `-` of both becomes
+  `_`: a link of type `wireguard` is an AmneziaWG interface without obfuscation;
+- `router_lo`, the node's loopback addresses on `lo`. On a device without carrier, such as a bridge
+  without ports, IPv6 addresses stay tentative and OSPF leaves it out, and the netifd of OpenWrt
+  25.12 creates no dummy device.
+
+After writing, it runs `service network reload`, and `ifup` for an interface whose peer changed.
 
 ## Signing
 

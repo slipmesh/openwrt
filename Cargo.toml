@@ -1,0 +1,27 @@
+[package]
+name = "slipmesh-openwrt"
+version = "0.1.0"
+edition = "2024"
+authors = ["slipmesh"]
+license = "MIT OR Apache-2.0"
+description = "One-shot CLI tool that converges an OpenWrt router over SSH to the desired state sliplib-mesh computes for it from the files of slipmesh.yaml"
+repository = "https://github.com/slipmesh/openwrt"
+# Installed by git tag, never from crates.io.
+publish = false
+
+[dependencies]
+# Ours, from a release tag: sliplib is not published to crates.io.
+sliplib-config = { git = "https://github.com/slipmesh/sliplib", tag = "v0.41.0" }
+sliplib-mesh = { git = "https://github.com/slipmesh/sliplib", tag = "v0.41.0" }
+sliplib-runtime = { git = "https://github.com/slipmesh/sliplib", tag = "v0.41.0", default-features = false }
+sliplib-secrets = { git = "https://github.com/slipmesh/sliplib", tag = "v0.41.0" }
+sliplib-yaml = { git = "https://github.com/slipmesh/sliplib", tag = "v0.41.0" }
+
+anstream = "1.0.1"
+anstyle = "1.0.15"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+tempfile = "3.27.0"
