@@ -32,7 +32,7 @@ kernel. On the router, with its own release and target:
 wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
 echo https://slipmesh.github.io/openwrt/25.12.7/mediatek/filogic/packages.adb \
   > /etc/apk/repositories.d/slipmesh.list
-apk update && apk add amneziawg-tools
+apk update && apk add amneziawg-tools && service network restart
 ```
 
 The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. An upgrade of
