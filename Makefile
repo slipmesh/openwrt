@@ -59,7 +59,5 @@ repo: module ## Sign an index of TARGET's packages with KEY into build/repo, che
 	rm -rf $(REPO) && mkdir -p $(REPO)
 	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -exec cp -t $(REPO) {} +
 	cd $(REPO) && $(APK) mkndx --allow-untrusted --sign $(abspath $(KEY)) --output packages.adb *.apk
-	rm -rf build/repo-check && mkdir -p build/repo-check/keys
-	cp $(PUBKEY) build/repo-check/keys/
-	$(APK) --root build/repo-check --initdb --keys-dir $(abspath build/repo-check/keys) \
-	  --repository $(abspath $(REPO))/packages.adb update
+	rm -rf build/repo-keys && mkdir -p build/repo-keys && cp $(PUBKEY) build/repo-keys/
+	$(APK) verify --keys-dir $(abspath build/repo-keys) $(REPO)/packages.adb
