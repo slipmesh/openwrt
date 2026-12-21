@@ -83,19 +83,24 @@ cargo install --locked --git https://github.com/slipmesh/openwrt slipmesh-openwr
 ```
 
 ```sh
-SLIPMESH_OPENWRT_HOST=root@192.0.2.1 slipmesh-openwrt --node=node-b [--check] [--diff] --in mesh.yaml secrets.yaml
+slipmesh-openwrt apply --in mesh.yaml secrets.yaml [--node node-b]... [--user root] [--check] [--diff]
 ```
 
-- `--node` - the router's node in the files, a node of `platform: openwrt`.
 - `--in` - the files of `slipmesh.yaml` as plain text, one or several, laid over each other as
   sliplib's
   [several files](https://github.com/slipmesh/sliplib/blob/main/docs/slipmesh-yaml.md#several-files)
   says. They hold every node's private key: decrypt them for the run and remove the plaintext after.
+- `--node` - a router's node in the files, a node of `platform: openwrt`; may be repeated. Without
+  it the run takes every node of `openwrt`, one after another, and stops at the first that fails.
+- `--user` - the user `ssh` logs in as, over the `User` of `~/.ssh/config`.
 - `--check` - compute the diff but don't apply it.
-- `--diff` - print the sections it adds, changes and removes, keys hidden.
-- `SLIPMESH_OPENWRT_HOST` - the destination of `ssh`: `[user@]host` or a host of `~/.ssh/config`,
-  which also gives the port and the key. `ssh` runs with `BatchMode`: the key has to work without a
-  prompt.
+- `--diff` - print the sections it adds, changes and removes under the node's name, secrets
+  hidden.
+
+A router is reached as `ssh <node>`: `~/.ssh/config` gives a `Host` of the node's name its host
+name, port, key and user. `ssh` runs with `BatchMode`: the key has to work without a prompt. A
+user other than root runs the commands through `sudo -n`, so the router needs the `sudo` package
+and a rule that lets that user run `/bin/sh` without a password.
 
 The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Installing](#installing)). The tool
 owns these sections of `network`, and adds, rewrites or removes them; a section of another kind
