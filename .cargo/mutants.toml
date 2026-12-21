@@ -1,0 +1,7 @@
+# Running ssh and the pipeline that calls it reach a router: only a live one tells a call from
+# none. What is read from it, planned and sent is decided apart from them, and tested.
+exclude_re = [
+    "src/ssh.rs:.* Router::(run|from_env)",
+    "src/run.rs:",
+    "src/main.rs:.*replace main -> ",
+]
