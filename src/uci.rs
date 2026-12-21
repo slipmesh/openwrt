@@ -4,6 +4,7 @@
 use anyhow::{Context, bail};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::RouterConfig;
+use sliplib_mesh::addressing::split_endpoint;
 use sliplib_yaml::Value as Yaml;
 
 /// The interface of the loopbacks. They go on `lo`: the netifd of 25.12 creates no dummy device,
@@ -198,23 +199,13 @@ fn peer_section(interface: &str, peer: &PeerEntry) -> anyhow::Result<Section> {
     Ok(section)
 }
 
-/// `host:port` or `[v6]:port`: the handler takes the host and the port apart, the host without
-/// brackets.
-fn split_endpoint(endpoint: &str) -> anyhow::Result<(&str, &str)> {
-    let (host, port) = endpoint
-        .rsplit_once(':')
-        .with_context(|| format!("the endpoint {endpoint:?} has no port"))?;
-    let host = host
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(host);
-    Ok((host, port))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{configs, fixture, fixture_with, network, wg_key};
+    use crate::test_support::{configs, network, text};
+    use sliplib_config::v2::Platform;
+    use sliplib_secrets::wireguard::fixture_key;
+    use sliplib_tool::test_support::TwoNodes;
 
     fn one(section: &Section, option: &str) -> Option<String> {
         section.options.iter().find_map(|(o, v)| match v {
@@ -240,7 +231,7 @@ mod tests {
 
     #[test]
     fn the_loopbacks_go_on_lo() {
-        let (awg, router) = network("node-b", "wireguard: {port: 51820}");
+        let (awg, router) = network("wireguard: {port: 51820}");
         let sections = desired_network(&awg, &router).unwrap();
         let interface = named(&sections, "router_lo");
         assert_eq!(interface.kind, "interface");
@@ -252,12 +243,12 @@ mod tests {
 
     #[test]
     fn a_link_is_an_amneziawg_interface_named_without_dashes_and_its_peer() {
-        let (awg, router) = network("node-b", "wireguard: {port: 51820}");
+        let (awg, router) = network("wireguard: {port: 51820}");
         let sections = desired_network(&awg, &router).unwrap();
         let interface = named(&sections, "mesh_node_a");
         assert_eq!(interface.kind, "interface");
         assert_eq!(one(interface, "proto").as_deref(), Some("amneziawg"));
-        assert_eq!(one(interface, "private_key"), Some(wg_key("node-b")));
+        assert_eq!(one(interface, "private_key"), Some(fixture_key("node-b")));
         assert_eq!(one(interface, "listen_port").as_deref(), Some("51820"));
         assert_eq!(list(interface, "addresses"), ["fe80::2/64"]);
         assert!(one(interface, "mtu").is_some());
@@ -273,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_wireguard_link_writes_no_obfuscation() {
-        let (awg, router) = network("node-b", "wireguard: {port: 51820}");
+        let (awg, router) = network("wireguard: {port: 51820}");
         let sections = desired_network(&awg, &router).unwrap();
         assert_eq!(one(named(&sections, "mesh_node_a"), "jc"), None);
     }
@@ -281,7 +272,6 @@ mod tests {
     #[test]
     fn obfuscation_goes_as_the_handler_options_with_switches_as_on_or_off() {
         let (awg, router) = network(
-            "node-b",
             "amneziawg: {port: 51820, obfuscation: {jc: 4, jmin: 10, jmax: 50, s1: 15, s2: 18, \
              h1: 100-200, h2: 300-400, h3: 500-600, h4: 700-800, i1: '<b 0x1234><r 8>', \
              random_trailers: true}}",
@@ -298,20 +288,8 @@ mod tests {
     }
 
     #[test]
-    fn an_ipv6_endpoint_host_goes_without_brackets() {
-        assert_eq!(
-            split_endpoint("[2001:db8::1]:51820").unwrap(),
-            ("2001:db8::1", "51820")
-        );
-        assert_eq!(
-            split_endpoint("east.example.com:51820").unwrap(),
-            ("east.example.com", "51820")
-        );
-    }
-
-    #[test]
     fn a_node_name_that_makes_no_section_name_is_refused_naming_the_interface() {
-        let (mut awg, router) = network("node-b", "wireguard: {port: 51820}");
+        let (mut awg, router) = network("wireguard: {port: 51820}");
         awg.interfaces[0].name = "mesh-node.a".to_owned();
         let error = desired_network(&awg, &router).unwrap_err().to_string();
         assert!(error.contains("\"mesh-node.a\""), "{error}");
@@ -319,23 +297,25 @@ mod tests {
 
     #[test]
     fn two_links_named_alike_once_dashes_go_are_refused() {
-        let text = fixture_with(
-            "wireguard: {port: 51820}",
-            &format!(
-                "  node_a: {{platform: talos, node_id: 0.0.0.3, underlay: {{wan: {{endpoint: {{ipv4: 192.0.2.3}}}}}}, \
-                 wireguard: {{private_key: \"{}\"}}}}",
-                wg_key("node_a")
-            ),
-            "    c-b: {type: wireguard, ends: {node_a: {}, node-b: {}}, wireguard: {port: 51821}}",
+        let nodes = format!(
+            "  node_a: {{platform: talos, node_id: 0.0.0.3, underlay: {{wan: {{endpoint: {{ipv4: 192.0.2.3}}}}}}, \
+             wireguard: {{private_key: \"{}\"}}}}",
+            fixture_key("node_a")
         );
-        let (awg, router) = configs(&text, "node-b");
+        let text = TwoNodes {
+            nodes: &nodes,
+            links: "    c-b: {type: wireguard, ends: {node_a: {}, node-b: {}}, wireguard: {port: 51821}}",
+            ..TwoNodes::default()
+        }
+        .text(Platform::OpenWRT);
+        let (awg, router) = configs(&text);
         let error = desired_network(&awg, &router).unwrap_err().to_string();
         assert!(error.contains("\"mesh_node_a\""), "{error}");
     }
 
     #[test]
     fn the_prefix_of_the_sections_is_the_links_one_without_dashes() {
-        let (awg, _) = network("node-b", "wireguard: {port: 51820}");
+        let (awg, _) = network("wireguard: {port: 51820}");
         assert_eq!(prefix(&awg), "mesh_");
     }
 
@@ -375,9 +355,9 @@ mod tests {
 
     #[test]
     fn a_prefix_that_starts_no_section_name_is_refused_naming_the_prefix() {
-        let text = fixture("wireguard: {port: 51820}")
+        let text = text("wireguard: {port: 51820}")
             .replace("interface_prefix: mesh-", "interface_prefix: 2nd-");
-        let (awg, router) = configs(&text, "node-b");
+        let (awg, router) = configs(&text);
         let error = desired_network(&awg, &router).unwrap_err().to_string();
         assert!(error.contains("mesh.interface_prefix \"2nd-\""), "{error}");
     }

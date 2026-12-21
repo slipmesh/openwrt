@@ -16,17 +16,17 @@ conventions.
 
 - One binary crate. Every module but `main.rs` opens with a `//!` comment saying its role.
 - The logic that decides anything is in modules that take and return plain values: `uci` (what
-  the router's `network` should hold), `plan` (what of it to change, and the `uci batch` that
-  does) and `cli`.
-- I/O stays in thin shims: `slipmesh` reads the files, `ssh` reaches the router, `run` is the
-  pipeline of one run.
+  the router's `network` should hold) and `plan` (what of it to change, and the commands that
+  do).
+- The command line, reading the files, `ssh` and the add/update/remove diff are `sliplib-tool`'s;
+  `run` is the thin pipeline of one node's run.
 - The mesh's config types come from `sliplib`, by release tag; there is no local copy of their
   schema.
 
 ## Behaviour every change keeps
 
-- The router is reached with the system's `ssh`, its destination from the environment; keys go on
-  `ssh`'s standard input, never on a command line.
+- The router is reached as `ssh <node>`; keys go on `ssh`'s standard input, never on a command
+  line.
 - The tool touches only the sections it owns: those named with the links' prefix and
   `router_lo`.
 - A `--check` run does every read and every diff; only the writes are gated on it.
@@ -36,13 +36,12 @@ conventions.
 
 - Types and functions say what they are for, not how.
 - A test is named for the behaviour it pins, as a sentence.
-- `///` on a field of `Cli` is its `--help` text, so it says what the flag does.
 
 ## Error handling
 
 - `anyhow::Result` throughout: this is a binary, and the error ends as one logged chain.
 - The files are read and the desired state computed before the router is reached. An error stops
-  the run before any write.
+  the run before any write to that node.
 - A new error names what it is about - the file, the variable, the node, the section and option.
 - `unwrap`/`expect` only in tests.
 
@@ -52,7 +51,8 @@ conventions.
   binary as a caller does and pins the log lines it sees, wording included.
 - A test pins behaviour of this repository's code, not another crate's or anything that holds by
   construction. A unit test pins what an error names, not its wording.
-- Keys in fixtures come from `test_support`, addresses and names from the documentation ranges;
+- Networks in fixtures come from `sliplib_tool::test_support::TwoNodes` and keys from
+  `sliplib_secrets::wireguard::fixture_key`, addresses and names from the documentation ranges;
   nothing is taken from a live config.
 - Before a pull request, run `cargo mutants` on the changed code; what it may skip is listed with
   the reason in [`.cargo/mutants.toml`](../.cargo/mutants.toml).
