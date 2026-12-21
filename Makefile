@@ -39,14 +39,15 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 PACKAGES := $(notdir $(wildcard package/*))
 APKS      = find $(SDK)/bin \( $(foreach p,$(PACKAGES),-name '$(p)-[0-9]*.apk' -o) -false \)
 
-# Left to its defaults, the SDK builds every package it has.
+# Left to its defaults, the SDK builds every package it has. Each goal on its command line runs
+# package/kernel/linux again: one goal builds the selected packages.
 .PHONY: packages
 packages: $(SDK)/.unpacked ## Build the packages for TARGET.
 	cp -r package/* $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' $(foreach p,$(PACKAGES),CONFIG_PACKAGE_$(p)=m) > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
 	$(APKS) -delete 2>/dev/null || true
-	$(MAKE) -C $(SDK) $(patsubst %,%/compile,$(wildcard package/*))
+	$(MAKE) -C $(SDK) package/compile
 	@$(APKS) | grep -c . | grep -qx $(words $(PACKAGES)) || { echo 'the SDK built not all of: $(PACKAGES)' >&2; exit 1; }
 	@$(APKS)
 
