@@ -43,3 +43,23 @@ module: $(SDK)/.unpacked ## Build kmod-amneziawg for TARGET.
 	$(MAKE) -C $(SDK) defconfig
 	$(MAKE) -C $(SDK) package/amneziawg/compile
 	@find $(SDK)/bin -name 'kmod-amneziawg-*.apk' | grep .
+
+APK  := $(abspath $(SDK)/staging_dir/host/bin/apk)
+REPO := build/repo/$(OPENWRT_VERSION)/$(TARGET)
+
+ifneq ($(filter repo,$(MAKECMDGOALS)),)
+  ifeq ($(and $(wildcard $(KEY)),$(wildcard $(PUBKEY))),)
+    $(error repo needs KEY= and PUBKEY=, the files of the private and the public signing key)
+  endif
+endif
+
+# The router's own apk has no mkndx: the index is signed with the SDK's.
+.PHONY: repo
+repo: module ## Sign an index of TARGET's packages with KEY into build/repo, check it with PUBKEY.
+	rm -rf $(REPO) && mkdir -p $(REPO)
+	find $(SDK)/bin -name 'kmod-amneziawg-*.apk' -exec cp -t $(REPO) {} +
+	cd $(REPO) && $(APK) mkndx --allow-untrusted --sign $(abspath $(KEY)) --output packages.adb *.apk
+	rm -rf build/repo-check && mkdir -p build/repo-check/keys
+	cp $(PUBKEY) build/repo-check/keys/
+	$(APK) --root build/repo-check --initdb --keys-dir $(abspath build/repo-check/keys) \
+	  --repository $(abspath $(REPO))/packages.adb update

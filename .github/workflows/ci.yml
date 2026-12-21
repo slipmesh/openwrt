@@ -32,10 +32,80 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: make module TARGET=${{ matrix.target }}
+      - name: Signing key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+          PUBLISHED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        # Anywhere but main a throwaway key signs, so that every pull request runs the same steps.
+        run: |
+          umask 077
+          if [ "$PUBLISHED" = true ]; then
+            printf '%s\n' "$APK_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+            cp keys/slipmesh-openwrt.pem "$RUNNER_TEMP/pub.pem"
+          else
+            openssl ecparam -name prime256v1 -genkey -noout -out "$RUNNER_TEMP/key.pem"
+            openssl ec -in "$RUNNER_TEMP/key.pem" -pubout -out "$RUNNER_TEMP/pub.pem"
+          fi
+
+      - run: >-
+          make repo TARGET=${{ matrix.target }}
+          KEY="$RUNNER_TEMP/key.pem" PUBKEY="$RUNNER_TEMP/pub.pem"
+
+      - run: rm -f "$RUNNER_TEMP/key.pem"
+        if: always()
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: build/${{ matrix.target }}/sdk/bin/**/kmod-amneziawg-*.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repo-${{ matrix.artifact }}
+          path: build/repo/
+          if-no-files-found: error
+
+  publish:
+    needs: module
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: repo-*
+          merge-multiple: true
+          path: repo
+
+      # Replaces the directories built here and keeps those of other OpenWrt releases.
+      - name: Commit to gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q site && cd site
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin gh-pages; then
+            git checkout -q -B gh-pages FETCH_HEAD
+          else
+            git checkout -q --orphan gh-pages
+          fi
+          (cd ../repo && find . -name packages.adb -printf '%h\n') | while read -r dir; do
+            rm -rf "$dir" && mkdir -p "$dir" && cp ../repo/"$dir"/* "$dir"/
+          done
+          mkdir -p keys && cp ../src/keys/slipmesh-openwrt.pem keys/
+          touch .nojekyll
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -q -m "publish ${GITHUB_SHA}"
+          git push -q origin gh-pages

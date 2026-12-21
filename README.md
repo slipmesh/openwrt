@@ -16,19 +16,32 @@ make help                          # the targets there are
 make module TARGET=armsr/armv8     # mediatek/filogic when left out
 ```
 
-The last line printed is the path of the package.
+The last line printed is the path of the package. `make repo` adds a signed index of it, in
+`build/repo/<release>/<target>/<subtarget>/`, and needs the keys: `KEY=` the private, `PUBKEY=` the
+public one, against which it checks the index.
 
 ## Installing
 
-A package fits one OpenWrt release and one target: `apk` refuses it on another kernel. Upgrade the
-router and the module together.
+[CI](.github/workflows/ci.yml) publishes the packages of `main`, signed, at
+`https://slipmesh.github.io/openwrt/<release>/<target>/<subtarget>/`. Directories of earlier OpenWrt
+releases stay there. A package fits one OpenWrt release and one target: `apk` refuses it on another
+kernel. On the router, with its own release and target:
 
 ```sh
-scp -O kmod-amneziawg-*.apk root@router1:/tmp/
-ssh root@router1 'apk update && apk add --allow-untrusted /tmp/kmod-amneziawg-*.apk'
+wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
+echo https://slipmesh.github.io/openwrt/25.12.7/mediatek/filogic/packages.adb \
+  > /etc/apk/repositories.d/slipmesh.list
+apk update && apk add kmod-amneziawg
 ```
 
-`--allow-untrusted` is needed because the package is not signed.
+The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. After an
+upgrade of OpenWrt, write the new release into `slipmesh.list`.
+
+## Signing
+
+The private key is the repository secret `APK_SIGNING_KEY`, the public one is in `keys/`. Pull
+requests sign with a throwaway key. A new key replaces both and the file in `/etc/apk/keys` of every
+router.
 
 ## Pins
 
@@ -37,7 +50,8 @@ ssh root@router1 'apk update && apk add --allow-untrusted /tmp/kmod-amneziawg-*.
   `PKG_HASH` in its `Makefile`, and its patches. They are those of
   [talos-kernel](https://github.com/slipmesh/talos-kernel): change both together, so that a router
   runs the module the Talos nodes run. Its patch 0004 is left out: it needs Linux 6.16, and OpenWrt
-  25.12 has 6.12.
+  25.12 has 6.12. Raise `PKG_RELEASE` with a change of the patches alone: `apk upgrade` goes by the
+  version.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has
   the checksum and the file name: write `<target>/<subtarget>/` before the name. A new target is a
