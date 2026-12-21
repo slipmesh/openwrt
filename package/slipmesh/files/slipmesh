@@ -1,3 +1,0 @@
-#!/bin/sh
-# slipmesh <daemon>: router runs ./bird, and procd tags the log with this file's name.
-cd /usr/libexec/slipmesh && exec "./$1"

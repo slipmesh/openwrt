@@ -14,7 +14,6 @@ permissions:
 
 jobs:
   module:
-    # The ruleset of main requires the checks by these names.
     name: module (${{ matrix.target }})
     # OpenWrt publishes its SDK for x86_64 alone.
     runs-on: ubuntu-26.04
@@ -23,20 +22,20 @@ jobs:
       matrix:
         include:
           - target: mediatek/filogic
-            artifact: packages-mediatek-filogic
+            artifact: kmod-amneziawg-mediatek-filogic
           - target: armsr/armv8
-            artifact: packages-armsr-armv8
+            artifact: kmod-amneziawg-armsr-armv8
           - target: x86/64
-            artifact: packages-x86-64
+            artifact: kmod-amneziawg-x86-64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - run: make packages TARGET=${{ matrix.target }}
+      - run: make module TARGET=${{ matrix.target }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
-          path: build/${{ matrix.target }}/packages/*.apk
+          path: build/${{ matrix.target }}/sdk/bin/**/kmod-amneziawg-*.apk
           if-no-files-found: error
