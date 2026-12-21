@@ -16,8 +16,8 @@ conventions.
 
 - One binary crate. Every module but `main.rs` opens with a `//!` comment saying its role.
 - The logic that decides anything is in modules that take and return plain values: `uci` (what
-  the router's `network` should hold) and `plan` (what of it to change, and the commands that
-  do).
+  the router's `network` should hold), `bird` (its `/etc/bird.conf`) and `plan` (what of
+  `network` to change, and the commands that do).
 - The command line, reading the files, `ssh` and the add/update/remove diff are `sliplib-tool`'s;
   `run` is the thin pipeline of one node's run.
 - The mesh's config types come from `sliplib`, by release tag; there is no local copy of their

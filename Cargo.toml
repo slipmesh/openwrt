@@ -18,6 +18,9 @@ sliplib-tool = { git = "https://github.com/slipmesh/sliplib", tag = "v0.42.0" }
 sliplib-yaml = { git = "https://github.com/slipmesh/sliplib", tag = "v0.42.0" }
 
 anyhow = "1.0.105"
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+similar = "3.3.0"
 clap = { version = "4.6.10", features = ["cargo"] }
 
 [dev-dependencies]

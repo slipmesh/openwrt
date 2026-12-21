@@ -94,17 +94,20 @@ slipmesh-openwrt apply --in mesh.yaml secrets.yaml [--node node-b]... [--user ro
   it the run takes every node of `openwrt`, one after another, and stops at the first that fails.
 - `--user` - the user `ssh` logs in as, over the `User` of `~/.ssh/config`.
 - `--check` - compute the diff but don't apply it.
-- `--diff` - print the sections it adds, changes and removes under the node's name, secrets
-  hidden.
+- `--diff` - print the sections it adds, changes and removes and the lines of `/etc/bird.conf`
+  that change, under the node's name, secrets hidden.
 
 A router is reached as `ssh <node>`: `~/.ssh/config` gives a `Host` of the node's name its host
 name, port, key and user. `ssh` runs with `BatchMode`: the key has to work without a prompt. A
 user other than root runs the commands through `sudo -n`, so the router needs the `sudo` package
 and a rule that lets that user run `/bin/sh` without a password.
 
-The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Installing](#installing)). The tool
-owns these sections of `network`, and adds, rewrites or removes them; a section of another kind
-under one of their names stops the run:
+The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Installing](#installing)), and
+`bird3` and `bird3c` from OpenWrt's own feed. The tool owns `/etc/bird.conf` whole: it renders it
+from [`templates/bird.conf.j2`](templates/bird.conf.j2), puts it in place only once `bird -p`
+takes it, and reloads BIRD. OSPF runs on the links' interfaces and on `lo`, which BIRD takes
+without `127.0.0.0/8`, `::1` and link-local addresses. It owns these sections of `network`, and
+adds, rewrites or removes them; a section of another kind under one of their names stops the run:
 
 - per link of the node, the interface `<prefix><peer>` of `proto amneziawg` and its peer section
   `<prefix><peer>_peer` of type `amneziawg_<prefix><peer>`, where `<prefix>` is
