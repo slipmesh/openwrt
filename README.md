@@ -25,18 +25,17 @@ The last line printed is the path of the package. After it, `make repo` signs an
 [CI](.github/workflows/ci.yml) publishes the packages of `main`, signed, at
 `https://slipmesh.github.io/openwrt/<release>/<target>/<subtarget>/`. Directories of earlier OpenWrt
 releases stay there. A package fits one OpenWrt release and one target: `apk` refuses it on another
-kernel. On the router:
+kernel. On the router, with its own release and target:
 
 ```sh
-. /etc/openwrt_release
 wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
-echo "https://slipmesh.github.io/openwrt/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
+echo https://slipmesh.github.io/openwrt/25.12.7/mediatek/filogic/packages.adb \
   > /etc/apk/repositories.d/slipmesh.list
 apk update && apk add kmod-amneziawg
 ```
 
 The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. An upgrade of
-OpenWrt keeps neither file nor the module: run these lines again after it.
+OpenWrt keeps neither file nor the module: run these lines again after it, with the new release.
 
 ## Signing
 
