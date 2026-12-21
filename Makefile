@@ -37,19 +37,21 @@ $(SDK)/.unpacked: build/$(SDK_FILE)
 
 # A directory of package/ is named as the package it builds.
 PACKAGES := $(notdir $(wildcard package/*))
+space    := $(subst ,, )
 APKS      = find $(SDK)/bin \( $(foreach p,$(PACKAGES),-name '$(p)-[0-9]*.apk' -o) -false \)
 
-# Left to its defaults, the SDK builds every package it has. Each goal on its command line runs
-# package/kernel/linux again: one goal builds the selected packages.
+# Left to its defaults, the SDK builds every package it has, and its Config-build.in selects every
+# module the release built: package/kernel/linux packs whatever stays selected, once per goal on the
+# command line. Our packages select what they need again.
 .PHONY: packages
 packages: $(SDK)/.unpacked ## Build the packages for TARGET.
 	cp -r package/* $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' $(foreach p,$(PACKAGES),CONFIG_PACKAGE_$(p)=m) > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
-	grep -E 'CONFIG_ALL|CONFIG_AUTOREMOVE' $(SDK)/.config; grep -E '^CONFIG_PACKAGE_kmod-' $(SDK)/.config | tr '\n' ' '; echo
+	sed -i -E '/^CONFIG_PACKAGE_($(subst $(space),|,$(PACKAGES)))=m$$/!s/^CONFIG_PACKAGE_(.+)=m$$/# CONFIG_PACKAGE_\1 is not set/' $(SDK)/.config
+	$(MAKE) -C $(SDK) defconfig
 	$(APKS) -delete 2>/dev/null || true
-	$(MAKE) -C $(SDK) package/compile BUILD_LOG=1
-	cat $(SDK)/logs/package/kernel/linux/compile.txt | tail -40; ls $(SDK)/bin/targets/*/*/packages | head -50
+	$(MAKE) -C $(SDK) package/compile
 	@$(APKS) | grep -c . | grep -qx $(words $(PACKAGES)) || { echo 'the SDK built not all of: $(PACKAGES)' >&2; exit 1; }
 	@$(APKS)
 
