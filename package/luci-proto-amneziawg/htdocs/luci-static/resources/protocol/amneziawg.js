@@ -30,6 +30,12 @@ const AWG_OPTIONS = [
 	[ 'random_trailers', 'RandomTrailers' ], [ 'disable_cookies', 'DisableCookies' ]
 ];
 
+// amneziawg.sh hands the values to awg through printf %b, which turns a backslash sequence into a
+// new line of the configuration.
+function validateAwgValue(section_id, value) {
+	return (value.indexOf('\\') == -1) || _('A backslash is not allowed here');
+}
+
 var getPublicAndPrivateKeyFromPrivate = rpc.declare({
 	object: 'luci.amneziawg',
 	method: 'getPublicAndPrivateKeyFromPrivate',
@@ -207,8 +213,10 @@ return network.registerProtocol('amneziawg', {
 		}
 		catch(e) {}
 
-		for (const [ option, key ] of AWG_OPTIONS)
-			s.taboption('amneziawg', form.Value, option, key);
+		for (const [ option, key ] of AWG_OPTIONS) {
+			o = s.taboption('amneziawg', form.Value, option, key);
+			o.validate = validateAwgValue;
+		}
 
 		// -- peers -----------------------------------------------------------------------
 
