@@ -46,8 +46,10 @@ packages: $(SDK)/.unpacked ## Build the packages for TARGET.
 	cp -r package/* $(SDK)/package/
 	printf '%s\n' '# CONFIG_ALL is not set' $(foreach p,$(PACKAGES),CONFIG_PACKAGE_$(p)=m) > $(SDK)/.config
 	$(MAKE) -C $(SDK) defconfig
+	grep -E 'CONFIG_ALL|CONFIG_AUTOREMOVE' $(SDK)/.config; grep -E '^CONFIG_PACKAGE_kmod-' $(SDK)/.config | tr '\n' ' '; echo
 	$(APKS) -delete 2>/dev/null || true
-	$(MAKE) -C $(SDK) package/compile
+	$(MAKE) -C $(SDK) package/compile BUILD_LOG=1
+	cat $(SDK)/logs/package/kernel/linux/compile.txt | tail -40; ls $(SDK)/bin/targets/*/*/packages | head -50
 	@$(APKS) | grep -c . | grep -qx $(words $(PACKAGES)) || { echo 'the SDK built not all of: $(PACKAGES)' >&2; exit 1; }
 	@$(APKS)
 
