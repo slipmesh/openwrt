@@ -70,8 +70,9 @@ whose files are missing is not started; once they are there, it starts on the ne
 
 No tool writes the files for an `openwrt` node yet. The generator of
 [talos-extensions](https://github.com/slipmesh/talos-extensions) writes the same ones for a `talos`
-node, so write the router's node as `platform: talos` in the files of `slipmesh.yaml`, then, with
-[yq](https://github.com/mikefarah/yq):
+node. In a shell with `umask 077`, since the files hold the node's private key, make a copy of the
+files of `slipmesh.yaml` for this step alone and write the router's node there as `platform: talos`.
+Then, in the copy's directory and with [yq](https://github.com/mikefarah/yq):
 
 ```sh
 slipmesh-taloscfg generate --in slipmesh.yaml --node router1
@@ -81,8 +82,10 @@ for file in mesh.yaml router.yaml router.conf.j2; do
 done
 ssh root@router1 mkdir -p /etc/talos-extensions
 scp -O mesh.yaml router.yaml router.conf.j2 root@router1:/etc/talos-extensions/
-ssh root@router1 'chmod 600 /etc/talos-extensions/mesh.yaml && service slipmesh reload'
+ssh root@router1 service slipmesh reload
 ```
+
+Then delete the copy.
 
 ```sh
 service slipmesh reload    # starts what is new, restarts the daemon whose files changed
