@@ -3,7 +3,7 @@
 
 # A module loads only into the kernel of its own release. Changing it means replacing the lines of
 # sdk.sha256.
-OPENWRT_VERSION := 25.12.6
+OPENWRT_VERSION := 25.12.7
 
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
