@@ -12,13 +12,16 @@ use sliplib_tool::{Converged, Targets};
 
 pub fn converge(targets: &Targets, node: &str, configs: NodeConfigs) -> anyhow::Result<Converged> {
     let desired = uci::desired_network(&configs.awg, &configs.router)?;
-    let desired_firewall = firewall::desired(&configs.awg);
+    let desired_firewall = firewall::desired(&configs.awg, &desired);
     let bird_conf = bird::render(&configs.router, configs.awg.interface_prefix.as_str())?;
     let router = targets.ssh(node);
     let prefix = uci::prefix(&configs.awg);
     let network = read(&router, uci::CONFIG, |s| uci::owns(&prefix, s), &desired)?;
     let firewall = read(&router, firewall::CONFIG, firewall::owns, &desired_firewall)?;
     firewall::check_zones(&firewall.current)?;
+    router
+        .run(Some(&plan::as_root(firewall::CHECK_COMMAND)), "")
+        .context("failed to check the router's firewall")?;
     let changes = [network, firewall];
     let held_bird_conf = router
         .run(Some(&plan::as_root(bird::READ_COMMAND)), "")

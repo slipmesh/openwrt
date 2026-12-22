@@ -17,9 +17,10 @@ const LAN: &str = "lan";
 pub const FROM_LAN: &str = "slipmesh_from_lan";
 pub const TO_LAN: &str = "slipmesh_to_lan";
 
-/// The zone takes the links' devices by pattern, so a link added later needs no change here. The
-/// rule names every link's port; a node of no links has none.
-pub fn desired(awg: &AwgConfig) -> Vec<Section> {
+/// The zone takes the devices of the links' interfaces in `network`, the desired sections of
+/// `network`, by name: a pattern would take in another's interface of the prefix. The rule names
+/// every link's port; a node of no links has none.
+pub fn desired(awg: &AwgConfig, network: &[Section]) -> Vec<Section> {
     let forwarding = |name: &str, src: &str, dest: &str| {
         Section::new(name, "forwarding")
             .one("src", src)
@@ -27,7 +28,13 @@ pub fn desired(awg: &AwgConfig) -> Vec<Section> {
     };
     let zone = Section::new(ZONE, "zone")
         .one("name", ZONE_NAME)
-        .list("device", [format!("{}+", uci::prefix(awg))])
+        .list(
+            "device",
+            network
+                .iter()
+                .filter(|s| uci::is_link(s))
+                .map(|s| s.name.clone()),
+        )
         .one("input", "ACCEPT")
         .one("output", "ACCEPT")
         .one("forward", "ACCEPT")
@@ -52,9 +59,22 @@ pub fn desired(awg: &AwgConfig) -> Vec<Section> {
     sections
 }
 
+/// By name and kind: one of another kind under a name of the tool's stops the plan.
 pub fn owns(section: &Section) -> bool {
-    [ZONE, LINKS_RULE, FROM_LAN, TO_LAN].contains(&section.name.as_str())
+    [
+        (ZONE, "zone"),
+        (LINKS_RULE, "rule"),
+        (FROM_LAN, "forwarding"),
+        (TO_LAN, "forwarding"),
+    ]
+    .contains(&(section.name.as_str(), section.kind.as_str()))
 }
+
+/// Fails when fw4 refuses the router's firewall as it stands: every write after it would fail its
+/// check, bird.conf's included.
+pub const CHECK_COMMAND: &str = "errors=$(fw4 check 2>&1) || { \
+    printf '%s\\n' 'the firewall fails `fw4 check` as it stands - fix it first:' \"$errors\" >&2; \
+    exit 1; }";
 
 /// fw4 skips a rule or a forwarding naming a zone that is not there, and its check passes, leaving
 /// the links' ports or `lan` shut: refused before the commit.
@@ -76,8 +96,15 @@ pub fn check_zones(current: &[Section]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan::parse_show;
+    use crate::plan::{parse_show, plan};
     use crate::test_support::network;
+    use crate::uci::{Value, desired_network};
+    use sliplib_config::awg::AwgConfig;
+
+    fn firewall_of(awg: &AwgConfig) -> Vec<Section> {
+        let (_, router) = network("wireguard: {port: 51820}");
+        desired(awg, &desired_network(awg, &router).unwrap())
+    }
 
     fn named<'a>(sections: &'a [Section], name: &str) -> &'a Section {
         sections.iter().find(|s| s.name == name).unwrap()
@@ -86,12 +113,17 @@ mod tests {
     #[test]
     fn the_links_are_one_trusted_zone_forwarding_to_and_from_lan_and_their_ports_open_from_wan() {
         let (awg, _) = network("wireguard: {port: 51820}");
-        let sections = desired(&awg);
+        let sections = firewall_of(&awg);
         let zone = named(&sections, ZONE);
         assert_eq!(zone.kind, "zone");
+        let devices = zone
+            .options
+            .iter()
+            .find(|(o, _)| o == "device")
+            .map(|(_, v)| v);
+        assert_eq!(devices, Some(&Value::List(vec!["mesh_node_a".to_owned()])));
         for (option, value) in [
             ("name", "mesh"),
-            ("device", "mesh_+"),
             ("input", "ACCEPT"),
             ("output", "ACCEPT"),
             ("forward", "ACCEPT"),
@@ -119,15 +151,56 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_owns_its_zone_and_rule_and_nothing_else() {
+    fn the_tool_owns_its_sections_by_name_and_kind_and_one_of_another_kind_stops_the_plan() {
         let (awg, _) = network("wireguard: {port: 51820}");
-        assert!(desired(&awg).iter().all(owns));
+        let wanted = firewall_of(&awg);
+        assert!(wanted.iter().all(owns));
         let current = parse_show(
             "firewall",
-            "firewall.@zone[0]=zone\nfirewall.@zone[0].name='lan'\nfirewall.lan_rule=rule\n",
+            "firewall.@zone[0]=zone\nfirewall.@zone[0].name='lan'\nfirewall.slipmesh=rule\n",
         )
         .unwrap();
         assert!(!current.iter().any(owns));
+        let error = plan(CONFIG, owns, &current, &wanted)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("firewall.slipmesh is there already, a rule"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_node_of_no_links_has_an_empty_zone_and_no_rule_and_a_stale_rule_goes() {
+        let (mut awg, _) = network("wireguard: {port: 51820}");
+        let held = firewall_of(&awg);
+        awg.interfaces.clear();
+        let wanted = firewall_of(&awg);
+        assert!(!wanted.iter().any(|s| s.name == LINKS_RULE));
+        assert_eq!(named(&wanted, ZONE).value("device"), None);
+        let change = plan(CONFIG, owns, &held, &wanted).unwrap();
+        assert_eq!(change.remove, [LINKS_RULE]);
+    }
+
+    #[test]
+    fn a_firewall_fw4_refuses_as_it_stands_stops_the_run_with_its_errors() {
+        let run = |fw4: &str| {
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(format!("{fw4}; {CHECK_COMMAND}"))
+                .output()
+                .unwrap()
+        };
+        assert!(
+            run("fw4() { echo 'Ruleset passes nftables check.'; }")
+                .status
+                .success()
+        );
+        let refused = run("fw4() { echo 'Error: redefinition of symbol' >&2; return 1; }");
+        assert!(!refused.status.success());
+        let errors = String::from_utf8(refused.stderr).unwrap();
+        assert!(errors.contains("fw4 check"), "{errors}");
+        assert!(errors.contains("redefinition of symbol"), "{errors}");
     }
 
     #[test]

@@ -107,8 +107,9 @@ fn diff_lines(config: &str, plan: &Plan<Section>, masker: &Masker) -> Vec<String
 /// from an earlier write, for this one and start nothing; the empty `-p` matches no process.
 ///
 /// fw4's reload exits with 0 when nft refuses the ruleset, so `fw4 check` renders and checks the
-/// staged firewall before the commit. The firewall reloads first and in the session: its zone takes
-/// the links' devices by pattern, so it needs no interface that is still to come.
+/// staged firewall before the commit. The firewall reloads first and in the session: nft matches
+/// the zone's devices by name, up yet or not. Every step after the commit runs whatever an earlier
+/// one gave, so a committed network is always reloaded, and any failure fails the command.
 pub fn write(changes: &[Change], check: bool) -> Option<Write> {
     let changed: Vec<&Change> = changes.iter().filter(|c| !c.plan.is_empty()).collect();
     if check || changed.is_empty() {
@@ -116,35 +117,33 @@ pub fn write(changes: &[Change], check: bool) -> Option<Write> {
     }
     let configs = || changed.iter().map(|c| c.config);
     let revert: String = configs().map(|c| format!("uci revert {c}; ")).collect();
-    let commit: Vec<String> = configs().map(|c| format!("uci commit {c}")).collect();
+    let mut steps: Vec<String> = configs().map(|c| format!("uci commit {c}")).collect();
     let firewall_changed = configs().any(|c| c == firewall::CONFIG);
     let check = if firewall_changed {
         " && errors=$(fw4 check 2>&1)"
     } else {
         ""
     };
-    let mut after: Vec<String> = Vec::new();
     if firewall_changed {
-        after.push("/etc/init.d/firewall reload".to_owned());
+        steps.push("/etc/init.d/firewall reload".to_owned());
     }
     if let Some(network) = changed.iter().find(|c| c.config == uci::CONFIG) {
         let ifup: String = restarted(&network.plan, &network.current)
             .iter()
             .map(|i| format!("; ifup {i}"))
             .collect();
-        after.push(format!(
+        steps.push(format!(
             "start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload{ifup}'"
         ));
     }
     Some(Write {
         command: format!(
             "errors=$(uci batch 2>&1) && [ -z \"$errors\" ]{check} || \
-             {{ {revert}printf '%s\\n' \"$errors\" >&2; exit 1; }}; {}",
-            commit
-                .into_iter()
-                .chain(after)
-                .collect::<Vec<_>>()
-                .join(" && ")
+             {{ {revert}printf '%s\\n' \"$errors\" >&2; exit 1; }}; failed=0; {}exit $failed",
+            steps
+                .iter()
+                .map(|step| format!("{step} || failed=1; "))
+                .collect::<String>()
         ),
         batch: changed.iter().map(|c| batch(c.config, &c.plan)).collect(),
     })
@@ -522,9 +521,10 @@ mod tests {
         assert_eq!(
             write.command,
             "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] || \
-             { uci revert network; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
-             uci commit network && \
-             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a'"
+             { uci revert network; printf '%s\\n' \"$errors\" >&2; exit 1; }; failed=0; \
+             uci commit network || failed=1; \
+             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a' || failed=1; \
+             exit $failed"
         );
     }
 
@@ -551,8 +551,10 @@ mod tests {
             write.command,
             "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
              { uci revert network; uci revert firewall; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
-             uci commit network && uci commit firewall && /etc/init.d/firewall reload && \
-             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a'"
+             failed=0; uci commit network || failed=1; uci commit firewall || failed=1; \
+             /etc/init.d/firewall reload || failed=1; \
+             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a' || failed=1; \
+             exit $failed"
         );
 
         let only_firewall = write_of(&[
@@ -563,7 +565,7 @@ mod tests {
             only_firewall,
             "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
              { uci revert firewall; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
-             uci commit firewall && /etc/init.d/firewall reload"
+             failed=0; uci commit firewall || failed=1; /etc/init.d/firewall reload || failed=1; exit $failed"
         );
     }
 

@@ -65,13 +65,13 @@ pub const CONFIG: &str = "network";
 pub fn owns(prefix: &str, section: &Section) -> bool {
     match section.kind.strip_prefix("amneziawg_") {
         Some(interface) => interface.starts_with(prefix),
-        None => {
-            section.name == ROUTER_LO
-                || section.kind == "interface"
-                    && section.name.starts_with(prefix)
-                    && section.value("proto") == Some("amneziawg")
-        }
+        None => section.name == ROUTER_LO || section.name.starts_with(prefix) && is_link(section),
     }
+}
+
+/// A link's interface, whose device netifd names after the section.
+pub fn is_link(section: &Section) -> bool {
+    section.kind == "interface" && section.value("proto") == Some("amneziawg")
 }
 
 /// The links' prefix as a UCI name: a section name holds no `-`.

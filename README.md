@@ -121,19 +121,22 @@ adds, rewrites or removes them; a section of another kind under one of their nam
 
 And these of `firewall`:
 
-- `slipmesh`, the zone `mesh` of every device `<prefix>+`, accepting input, output and forwarding
-  within it, with the MSS of TCP connections clamped to the route's MTU;
+- `slipmesh`, the zone `mesh` of the links' devices, each by name, accepting input, output and
+  forwarding within it, with the MSS of TCP connections clamped to the route's MTU;
 - `slipmesh_from_lan` and `slipmesh_to_lan`, forwarding from the zone `lan` to `mesh` and back;
 - `slipmesh_links`, a rule accepting UDP from the zone `wan` on the ports of the node's links.
 
-A router without a zone `wan` or `lan` stops the run: fw4 would skip the sections naming it.
+A section of another kind under one of these names stops the run, and so does a router without a
+zone `wan` or `lan`: fw4 would skip the sections naming it. So does a firewall that `fw4 check`
+refuses as it stands, before anything is written.
 
 It stops while `network` or `firewall` holds changes nobody committed (`uci changes <config>`),
 since its commit would take them along, and names them without their values. A firewall that
 `fw4 check` refuses is reverted with the rest of the batch before the commit. After the commit it
-reloads the firewall, then starts `service network reload`, and `ifup` for an interface whose peer
-alone changed or went, detached from the SSH session, which a link it restarts may carry. If the
-session breaks off, the commit may have gone through: rerun with `--check`.
+reloads the firewall, then starts `service network reload` whatever the firewall's reload gave, and
+`ifup` for an interface whose peer alone changed or went, detached from the SSH session, which a
+link it restarts may carry. If the session breaks off, the commit may have gone through: rerun with
+`--check`.
 
 ## Signing
 
