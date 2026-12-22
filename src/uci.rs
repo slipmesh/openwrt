@@ -4,7 +4,6 @@
 use anyhow::{Context, bail};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::RouterConfig;
-use sliplib_mesh::addressing::split_endpoint;
 use sliplib_yaml::Value as Yaml;
 
 /// The interface of the loopbacks. They go on `lo`: the netifd of 25.12 creates no dummy device,
@@ -109,11 +108,7 @@ pub fn desired_network(awg: &AwgConfig, router: &RouterConfig) -> anyhow::Result
         let name = interface_name(awg, entry)?;
         sections.push(interface(&name, entry)?);
         for peer in &entry.peers {
-            sections.push(
-                peer_section(&name, peer).with_context(|| {
-                    format!("the peer of the link's interface {:?}", entry.name)
-                })?,
-            );
+            sections.push(peer_section(&name, peer));
         }
     }
     let mut names: Vec<&str> = sections.iter().map(|s| s.name.as_str()).collect();
@@ -174,31 +169,27 @@ fn interface(name: &str, entry: &InterfaceEntry) -> anyhow::Result<Section> {
     Ok(section)
 }
 
-fn peer_section(interface: &str, peer: &PeerEntry) -> anyhow::Result<Section> {
+fn peer_section(interface: &str, peer: &PeerEntry) -> Section {
     let mut section = Section::new(
         &format!("{interface}_peer"),
         &format!("amneziawg_{interface}"),
     )
-    .one("public_key", &peer.public_key);
-    if let Some(name) = &peer.name {
-        section = section.one("description", name);
-    }
-    section = section
-        .list(
-            "allowed_ips",
-            peer.allowed_ips_or_all().iter().map(|p| p.0.to_string()),
-        )
-        .one("route_allowed_ips", 0);
+    .one("public_key", &peer.public_key)
+    .one("description", &peer.name)
+    .list(
+        "allowed_ips",
+        peer.allowed_ips.iter().map(|p| p.0.to_string()),
+    )
+    .one("route_allowed_ips", 0);
     if let Some(endpoint) = &peer.endpoint {
-        let (host, port) = split_endpoint(endpoint)?;
         section = section
-            .one("endpoint_host", host)
-            .one("endpoint_port", port);
+            .one("endpoint_host", endpoint.host())
+            .one("endpoint_port", endpoint.port());
     }
     if let Some(keepalive) = &peer.persistent_keepalive {
         section = section.one("persistent_keepalive", keepalive);
     }
-    Ok(section)
+    section
 }
 
 #[cfg(test)]
@@ -313,6 +304,26 @@ mod tests {
         let (awg, router) = configs(&text);
         let error = desired_network(&awg, &router).unwrap_err().to_string();
         assert!(error.contains("\"mesh_node_a\""), "{error}");
+    }
+
+    #[test]
+    fn an_ipv6_endpoint_goes_without_brackets_the_handler_adds_them() {
+        let nodes = format!(
+            "  node-c: {{platform: talos, node_id: 0.0.0.3, underlay: {{wan: {{endpoint: {{ipv6: \"2001:db8::3\"}}}}}}, \
+             wireguard: {{private_key: \"{}\"}}}}",
+            fixture_key("node-c")
+        );
+        let text = TwoNodes {
+            nodes: &nodes,
+            links: "    c-b: {type: wireguard, ends: {node-c: {}, node-b: {}}, wireguard: {port: 51821}}",
+            ..TwoNodes::default()
+        }
+        .text(Platform::OpenWRT);
+        let (awg, router) = configs(&text);
+        let sections = desired_network(&awg, &router).unwrap();
+        let peer = named(&sections, "mesh_node_c_peer");
+        assert_eq!(one(peer, "endpoint_host").as_deref(), Some("2001:db8::3"));
+        assert_eq!(one(peer, "endpoint_port").as_deref(), Some("51821"));
     }
 
     #[test]
