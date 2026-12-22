@@ -92,12 +92,15 @@ slipmesh-openwrt apply --in mesh.yaml secrets.yaml [--node node-b]... [--user ro
   [several files](https://github.com/slipmesh/sliplib/blob/main/docs/slipmesh-yaml.md#several-files)
   says. They hold every node's private key: decrypt them for the run and remove the plaintext after.
 - `--node` - a router's node in the files, a node of `platform: openwrt`; may be repeated. Without
-  it the run takes every node of `openwrt`, one after another, and stops at the first that fails.
+  it the run takes every node of `openwrt`. It reads and plans every router first, and a failure
+  there writes nothing; then it writes them one after another and stops at the first that fails.
 - `--user` - the user `ssh` logs in as, over the `User` of `~/.ssh/config`.
 - `--check` - compute the diff but don't apply it.
-- `--diff` - print the sections it adds, changes and removes and the lines of `/etc/bird.conf`
-  that change, under the node's name, private keys and the header protection key hidden; the
-  other parameters of AmneziaWG, `i1` among them, are printed as they are.
+- `--diff` - print to stdout the sections it adds, changes and removes and the lines of
+  `/etc/bird.conf` that change, under the node's name, private keys and the header protection key
+  hidden; the other parameters of AmneziaWG, `i1` among them, are printed as they are. Each
+  router's diff is printed as it is planned, before any is written; a `converge complete` line of
+  the log, on stderr, marks each router written.
 
 A router is reached as `ssh <node>`: `~/.ssh/config` gives a `Host` of the node's name its host
 name, port, key and user. `ssh` runs with `BatchMode`: the key has to work without a prompt. A
@@ -133,7 +136,8 @@ zone `wan` or `lan`: fw4 would skip the sections naming it. So does a firewall t
 refuses as it stands, before anything is written.
 
 It stops while `network` or `firewall` holds changes nobody committed (`uci changes <config>`),
-since its commit would take them along, and names them without their values. A firewall that
+since its commit would take them along, and names them without their values: when it reads them,
+and again right before it writes them. A firewall that
 `fw4 check` refuses is reverted with the rest of the batch before the commit. After the commit it
 reloads the firewall, then starts `service network reload` whatever the firewall's reload gave, and
 `ifup` for an interface whose peer alone changed or went, detached from the SSH session, which a

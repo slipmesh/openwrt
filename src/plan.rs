@@ -12,15 +12,20 @@ use sliplib_tool::{Converged, Counts};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-/// Reads `config`, refusing one that holds changes nobody committed: the commit would take them
-/// along. They are named without their values, which may be keys.
+/// Reads `config`, refusing one that holds changes nobody committed.
 pub fn read_command(config: &str) -> String {
+    format!("{}uci -q show {config}", uncommitted(config))
+}
+
+/// Stops the command where `config` holds changes nobody committed: the commit would take them
+/// along. They are named without their values, which may be keys.
+fn uncommitted(config: &str) -> String {
     format!(
         "changes=$(uci changes {config}) || exit 1; \
          if [ -n \"$changes\" ]; then \
          printf '%s\\n' '{config} holds changes nobody committed - commit or revert them first:' \
          \"$(printf '%s\\n' \"$changes\" | cut -d= -f1)\" >&2; \
-         exit 1; fi; uci -q show {config}"
+         exit 1; fi; "
     )
 }
 
@@ -98,7 +103,10 @@ fn diff_lines(config: &str, plan: &Plan<Section>, masker: &Masker) -> Vec<String
         .collect()
 }
 
-/// What changes the router, unless the run only checks or nothing differs.
+/// What changes the router, unless nothing differs.
+///
+/// Changes staged since the read, while earlier routers were written, stop it as they stop the
+/// read.
 ///
 /// `uci batch` exits with 0 when a command in it fails, so any output is taken for a failure
 /// and its changes reverted before the commit. The reload and `ifup` run detached from the
@@ -110,12 +118,13 @@ fn diff_lines(config: &str, plan: &Plan<Section>, masker: &Masker) -> Vec<String
 /// staged firewall before the commit. The firewall reloads first and in the session: nft matches
 /// the zone's devices by name, up yet or not. Every step after the commit runs whatever an earlier
 /// one gave, so a committed network is always reloaded, and any failure fails the command.
-pub fn write(changes: &[Change], check: bool) -> Option<Write> {
+pub fn write(changes: &[Change]) -> Option<Write> {
     let changed: Vec<&Change> = changes.iter().filter(|c| !c.plan.is_empty()).collect();
-    if check || changed.is_empty() {
+    if changed.is_empty() {
         return None;
     }
     let configs = || changed.iter().map(|c| c.config);
+    let refusals: String = configs().map(uncommitted).collect();
     let revert: String = configs().map(|c| format!("uci revert {c}; ")).collect();
     let mut steps: Vec<String> = configs().map(|c| format!("uci commit {c}")).collect();
     let firewall_changed = configs().any(|c| c == firewall::CONFIG);
@@ -138,7 +147,7 @@ pub fn write(changes: &[Change], check: bool) -> Option<Write> {
     }
     Some(Write {
         command: format!(
-            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ]{check} || \
+            "{refusals}errors=$(uci batch 2>&1) && [ -z \"$errors\" ]{check} || \
              {{ {revert}printf '%s\\n' \"$errors\" >&2; exit 1; }}; failed=0; {}exit $failed",
             steps
                 .iter()
@@ -506,21 +515,21 @@ mod tests {
     }
 
     #[test]
-    fn a_write_commits_only_a_clean_batch_and_reloads_detached_and_a_check_writes_nothing() {
+    fn a_write_commits_only_a_clean_batch_and_reloads_detached() {
         let plan = plan_of(
             vec![],
             vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
             &[],
         );
         let changes = [change("network", plan.clone())];
-        assert_eq!(write(&changes, true), None);
         let unchanged = [change("network", plan_of(vec![], vec![], &[]))];
-        assert_eq!(write(&unchanged, false), None);
-        let write = write(&changes, false).unwrap();
+        assert_eq!(write(&unchanged), None);
+        let write = write(&changes).unwrap();
         assert_eq!(write.batch, batch("network", &plan));
         assert_eq!(
             write.command,
-            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] || \
+            uncommitted("network")
+                + "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] || \
              { uci revert network; printf '%s\\n' \"$errors\" >&2; exit 1; }; failed=0; \
              uci commit network || failed=1; \
              start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a' || failed=1; \
@@ -542,14 +551,16 @@ mod tests {
             change("network", network.clone()),
             change("firewall", firewall.clone()),
         ];
-        let write = write(&changes, false).unwrap();
+        let write = write(&changes).unwrap();
         assert_eq!(
             write.batch,
             batch("network", &network) + &batch("firewall", &firewall)
         );
         assert_eq!(
             write.command,
-            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
+            uncommitted("network")
+                + &uncommitted("firewall")
+                + "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
              { uci revert network; uci revert firewall; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
              failed=0; uci commit network || failed=1; uci commit firewall || failed=1; \
              /etc/init.d/firewall reload || failed=1; \
@@ -563,14 +574,15 @@ mod tests {
         ]);
         assert_eq!(
             only_firewall,
-            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
+            uncommitted("firewall")
+                + "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
              { uci revert firewall; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
              failed=0; uci commit firewall || failed=1; /etc/init.d/firewall reload || failed=1; exit $failed"
         );
     }
 
     fn write_of(changes: &[Change]) -> String {
-        write(changes, false).unwrap().command
+        write(changes).unwrap().command
     }
 
     #[test]
@@ -679,6 +691,32 @@ mod tests {
         assert!(errors.contains("network.mesh_a.private_key"), "{errors}");
         assert!(errors.contains("-network.old"), "{errors}");
         assert!(!errors.contains("secret"), "{errors}");
+    }
+
+    #[test]
+    fn changes_staged_since_the_read_stop_the_write_before_its_batch() {
+        let plan = plan_of(
+            vec![],
+            vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
+            &[],
+        );
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!(
+                "uci() {{ if [ \"$1\" = changes ]; then printf '%s\\n' \"network.mesh_a.private_key='secret'\"; else echo \"uci $1 ran\" >&2; fi; }}; {}",
+                write_of(&[change("network", plan)])
+            ))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            errors.contains("network holds changes nobody committed"),
+            "{errors}"
+        );
+        assert!(errors.contains("network.mesh_a.private_key"), "{errors}");
+        assert!(!errors.contains("secret"), "{errors}");
+        assert!(!errors.contains("ran"), "{errors}");
     }
 
     #[test]

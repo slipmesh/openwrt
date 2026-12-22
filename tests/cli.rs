@@ -15,7 +15,7 @@ fn a_node_of_another_platform_is_refused_before_any_router_is_reached() {
         .unwrap();
 
     assert!(!output.status.success(), "{:?}", output.status);
-    let log = String::from_utf8(output.stdout).unwrap();
+    let log = String::from_utf8(output.stderr).unwrap();
     assert!(log.contains("slipmesh-openwrt failed"), "{log}");
     assert!(
         log.contains(r#"node \"node-a\" is a `talos` node"#),

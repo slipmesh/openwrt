@@ -19,7 +19,7 @@ conventions.
   the router's `network` should hold), `firewall` (its `firewall`), `bird` (its `/etc/bird.conf`)
   and `plan` (what of those configs to change, and the commands that do).
 - The command line, reading the files, `ssh` and the add/update/remove diff are `sliplib-tool`'s;
-  `run` is the thin pipeline of one node's run.
+  `run` is the platform's `Tool`: its `plan` reads and computes, its `write` sends.
 - The mesh's config types come from `sliplib`, by release tag; there is no local copy of their
   schema.
 
@@ -40,8 +40,9 @@ conventions.
 ## Error handling
 
 - `anyhow::Result` throughout: this is a binary, and the error ends as one logged chain.
-- The files are read and the desired state computed before the router is reached. An error stops
-  the run before any write to that node.
+- The files are read and the desired state computed before the router is reached. Every router is
+  planned before any is written, and an error in a plan stops the run before any write on any
+  router.
 - A new error names what it is about - the file, the variable, the node, the section and option.
 - `unwrap`/`expect` only in tests.
 
