@@ -122,10 +122,11 @@ adds, rewrites or removes them; a section of another kind under one of their nam
 And these of `firewall`:
 
 - `slipmesh`, the zone `mesh` of every device `<prefix>+`, accepting input, output and forwarding
-  within it, with the MSS of TCP connections clamped to the route's MTU. Forwardings between it and
-  the router's other zones are the router's own: the tool adds none;
-- `slipmesh_links`, a rule accepting UDP from the zone `wan` on the ports of the node's links. A
-  router without a zone `wan` stops the run.
+  within it, with the MSS of TCP connections clamped to the route's MTU;
+- `slipmesh_from_lan` and `slipmesh_to_lan`, forwarding from the zone `lan` to `mesh` and back;
+- `slipmesh_links`, a rule accepting UDP from the zone `wan` on the ports of the node's links.
+
+A router without a zone `wan` or `lan` stops the run: fw4 would skip the sections naming it.
 
 It stops while `network` or `firewall` holds changes nobody committed (`uci changes <config>`),
 since its commit would take them along, and names them without their values. A firewall that
