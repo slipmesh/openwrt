@@ -6,13 +6,12 @@ use crate::plan;
 use crate::uci;
 use anyhow::Context;
 use sliplib_mesh::render::NodeConfigs;
-use sliplib_tool::ssh::Ssh;
 use sliplib_tool::{Converged, Targets};
 
 pub fn converge(targets: &Targets, node: &str, configs: NodeConfigs) -> anyhow::Result<Converged> {
     let desired = uci::desired_network(&configs.awg, &configs.router)?;
     let bird_conf = bird::render(&configs.router, configs.awg.interface_prefix.as_str())?;
-    let router = Ssh::new(node, targets.user.as_deref());
+    let router = targets.ssh(node);
     let shown = router
         .run(Some(&plan::as_root(plan::READ_COMMAND)), "")
         .context("failed to read the router's network")?;
