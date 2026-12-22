@@ -27,8 +27,8 @@ conventions.
 
 - The router is reached as `ssh <node>`; keys go on `ssh`'s standard input, never on a command
   line.
-- The tool touches only the sections it owns: those named with the links' prefix and
-  `router_lo`.
+- The tool touches only the sections it owns, those named with the links' prefix and
+  `router_lo`, and `/etc/bird.conf`.
 - A `--check` run does every read and every diff; only the writes are gated on it.
 - A key never reaches the log or the diff.
 

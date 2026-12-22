@@ -20,15 +20,23 @@ pub const READ_COMMAND: &str = "[ -f /etc/bird.conf ] || \
     { echo '/etc/bird.conf is missing - install the bird3 and bird3c packages' >&2; exit 1; }; \
     cat /etc/bird.conf";
 
-/// The file from standard input, put in place only once `bird -p` takes it; the reload is BIRD's
-/// own reconfiguration, which keeps the sessions whose settings stay.
-pub const WRITE_COMMAND: &str = "new=/etc/bird.conf.slipmesh; cat > \"$new\" && \
-    { bird -p -c \"$new\" || { rm -f \"$new\"; exit 1; }; } && \
-    mv \"$new\" /etc/bird.conf && /etc/init.d/bird reload";
+/// The file from standard input, put in place only once `bird -p` takes it, and loaded with
+/// `birdc configure`, which keeps the sessions whose settings stay. A config BIRD does not load is
+/// replaced by the old one, so the next run still sees the change: the service's own reload exits
+/// with 0 when BIRD is not even running.
+pub const WRITE_COMMAND: &str = "new=/etc/bird.conf.slipmesh; old=/etc/bird.conf.slipmesh-old; \
+    cat > \"$new\" || exit 1; \
+    bird -p -c \"$new\" || { rm -f \"$new\"; exit 1; }; \
+    cp -p /etc/bird.conf \"$old\" && mv \"$new\" /etc/bird.conf || { rm -f \"$new\" \"$old\"; exit 1; }; \
+    out=$(birdc configure 2>&1); \
+    case \"$out\" in *Reconfigured*|*'Reconfiguration in progress'*) rm -f \"$old\" ;; \
+    *) mv \"$old\" /etc/bird.conf; \
+    printf '%s\\n' 'BIRD did not load the new bird.conf, and the old one is back:' \"$out\" >&2; \
+    exit 1 ;; esac";
 
 const TEMPLATE: &str = include_str!("../templates/bird.conf.j2");
 
-pub fn render(router: &RouterConfig) -> anyhow::Result<String> {
+pub fn render(router: &RouterConfig, links: &str) -> anyhow::Result<String> {
     let mut env = Environment::new();
     // A value left out is an error, not a hole in a config that then loads.
     env.set_undefined_behavior(UndefinedBehavior::Strict);
@@ -38,7 +46,7 @@ pub fn render(router: &RouterConfig) -> anyhow::Result<String> {
             .keep_trailing_newline(true)
             .build()?,
     );
-    env.render_str(TEMPLATE, Serde(Context::new(router)))
+    env.render_str(TEMPLATE, Serde(Context::new(router, links)))
         .context("failed to render bird.conf")
 }
 
@@ -61,9 +69,15 @@ pub fn diff_lines(current: &str, desired: &str) -> Vec<String> {
         .collect()
 }
 
-/// Quoted for BIRD's `interface`; a pattern holds no `"`.
-fn quoted(pattern: &str) -> String {
-    format!("\"{pattern}\"")
+/// Quoted for BIRD's `interface`; a pattern holds no `"`. A pattern under the links' prefix goes
+/// by the UCI names of their interfaces, which hold no `-`; any other is a device's own name.
+fn device(pattern: &InterfacePattern, links: &str) -> String {
+    let pattern = pattern.as_str();
+    if pattern.starts_with(links) {
+        format!("\"{}\"", pattern.replace('-', "_"))
+    } else {
+        format!("\"{pattern}\"")
+    }
 }
 
 #[derive(Serialize)]
@@ -87,7 +101,6 @@ struct Context<'a> {
     ipv6_loopback: Ipv6Addr,
     as_number: NonZeroU32,
     loopback_iface: &'static str,
-    /// The links' interfaces go by their UCI sections, which hold no `-`.
     ospf_interfaces: Vec<String>,
     bgp_peers: Vec<Peer>,
     announce: &'a [AnnounceEntry],
@@ -99,7 +112,7 @@ struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    fn new(router: &'a RouterConfig) -> Self {
+    fn new(router: &'a RouterConfig, links: &str) -> Self {
         let loopbacks = router.node.loopback_addresses;
         Self {
             loopback: loopbacks.ipv4.0.addr(),
@@ -109,7 +122,7 @@ impl<'a> Context<'a> {
             ospf_interfaces: router
                 .ospf_interfaces
                 .iter()
-                .map(|p| quoted(&p.as_str().replace('-', "_")))
+                .map(|p| device(p, links))
                 .collect(),
             bgp_peers: router
                 .bgp_peers
@@ -131,7 +144,7 @@ impl<'a> Context<'a> {
                 .iter()
                 .map(|p: &InterfacePattern| Direct {
                     protocol_id: protocol_id(p.as_str()),
-                    pattern: quoted(p.as_str()),
+                    pattern: device(p, links),
                 })
                 .collect(),
             bfd: router.bfd.as_ref(),
@@ -143,7 +156,7 @@ impl<'a> Context<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::network;
+    use crate::test_support::{configs, network, text};
 
     fn router_with_every_branch() -> RouterConfig {
         let (_, mut router) = network("wireguard: {port: 51820}");
@@ -159,7 +172,7 @@ mod tests {
 
     #[test]
     fn every_branch_of_the_template_renders_from_the_router_config() {
-        let conf = render(&router_with_every_branch()).unwrap();
+        let conf = render(&router_with_every_branch(), "mesh-").unwrap();
         for line in [
             "protocol bgp ibgp6_node_a {",
             "    rr client;",
@@ -174,6 +187,81 @@ mod tests {
         ] {
             assert!(conf.lines().any(|l| l == line), "{line:?} in\n{conf}");
         }
+    }
+
+    #[test]
+    fn a_pattern_of_the_links_goes_by_its_uci_name_in_both_lists_and_any_other_as_written() {
+        let text = text("wireguard: {port: 51820}").replace(
+            "  loopback: {",
+            "  tunnel: {ipv4: 198.18.0.0/24}\n  loopback: {",
+        );
+        let (_, mut router) = configs(&text);
+        router
+            .direct_interfaces
+            .insert(0, sliplib_yaml::from_str("br-lan").unwrap());
+        router
+            .ospf_interfaces
+            .push(sliplib_yaml::from_str("br-lan").unwrap());
+        let conf = render(&router, "mesh-").unwrap();
+        for line in [
+            "protocol direct direct_br_lan {",
+            "protocol direct direct_mesh__ {",
+            "    interface \"mesh_*\";",
+            "        interface \"mesh_*\" { type ptp; hello 10; dead 40; cost 10; };",
+            "        interface \"br-lan\" { type ptp; hello 10; dead 40; cost 10; };",
+        ] {
+            assert!(conf.lines().any(|l| l == line), "{line:?} in\n{conf}");
+        }
+        assert_eq!(conf.matches("\"br-lan\"").count(), 2, "{conf}");
+        assert!(!conf.contains("mesh-"), "{conf}");
+    }
+
+    /// `WRITE_COMMAND` over a file of its own, `bird -p` and `birdc` given by `tools`: its exit,
+    /// standard error, the file's text and whether a file of its own stayed beside it.
+    fn written_with(tools: &str) -> (bool, String, String, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let conf = dir.path().join("bird.conf");
+        std::fs::write(&conf, "old\n").unwrap();
+        let command = WRITE_COMMAND.replace(PATH, conf.to_str().unwrap());
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("{tools}; {command}"))
+            .stdin(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"new\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let left = std::fs::read_dir(dir.path()).unwrap().count() > 1;
+        (
+            output.status.success(),
+            String::from_utf8(output.stderr).unwrap(),
+            std::fs::read_to_string(&conf).unwrap(),
+            left,
+        )
+    }
+
+    #[test]
+    fn a_file_bird_takes_stays_one_it_refuses_never_lands_and_one_it_cannot_load_is_put_back() {
+        let taken = written_with("bird() { :; }; birdc() { echo Reconfigured; }");
+        assert_eq!(taken, (true, String::new(), "new\n".to_owned(), false));
+
+        let (success, errors, text, left) = written_with(
+            "bird() { echo 'syntax error' >&2; return 1; }; birdc() { echo Reconfigured; }",
+        );
+        assert_eq!((success, text.as_str(), left), (false, "old\n", false));
+        assert!(errors.contains("syntax error"), "{errors}");
+
+        let (success, errors, text, left) = written_with(
+            "bird() { :; }; birdc() { echo 'Unable to connect to server control socket'; return 1; }",
+        );
+        assert_eq!((success, text.as_str(), left), (false, "old\n", false));
+        assert!(errors.contains("Unable to connect"), "{errors}");
+
+        let (success, errors, text, _) =
+            written_with("bird() { :; }; birdc() { echo 'Reconfiguration failed'; }");
+        assert_eq!((success, text.as_str()), (false, "old\n"));
+        assert!(errors.contains("Reconfiguration failed"), "{errors}");
     }
 
     #[test]
@@ -195,7 +283,7 @@ mod tests {
     #[test]
     fn the_mesh_links_go_by_their_openwrt_names_and_the_loopbacks_on_lo() {
         let (_, router) = network("wireguard: {port: 51820}");
-        let conf = render(&router).unwrap();
+        let conf = render(&router, "mesh-").unwrap();
         assert!(conf.contains("router id 198.51.100.2;"), "{conf}");
         assert!(conf.contains("interface \"mesh_*\" { type ptp;"), "{conf}");
         assert!(conf.contains("interface \"lo\" { stub yes; };"), "{conf}");

@@ -38,13 +38,12 @@ pub fn as_root(command: &str) -> String {
     )
 }
 
-/// The diff lines of `plan` and of a changed file, masked by the node's secrets, and their counts:
-/// a changed file is one update.
+/// The diff lines of `plan`, masked by the node's secrets, then those of a changed file, which
+/// holds none, and their counts: a changed file is one update.
 pub fn converged(plan: &Plan<Section>, files: Vec<String>, awg: &AwgConfig) -> Converged {
-    let masker = Masker::new(awg.secrets());
     let changed_files = usize::from(!files.is_empty());
-    let mut lines = diff_lines(plan, &masker);
-    lines.extend(files.iter().map(|line| masker.mask(line)));
+    let mut lines = diff_lines(plan, &Masker::new(awg.secrets()));
+    lines.extend(files);
     Converged {
         diff_lines: lines,
         counts: Counts {

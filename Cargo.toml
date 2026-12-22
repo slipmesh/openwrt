@@ -24,5 +24,6 @@ similar = "3.3.0"
 clap = { version = "4.6.10", features = ["cargo"] }
 
 [dev-dependencies]
+tempfile = "3.27.0"
 sliplib-secrets = { git = "https://github.com/slipmesh/sliplib", tag = "v0.42.0", features = ["test-support"] }
 sliplib-tool = { git = "https://github.com/slipmesh/sliplib", tag = "v0.42.0", features = ["test-support"] }
