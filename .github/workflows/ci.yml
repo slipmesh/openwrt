@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   checks:
-    uses: slipmesh/.github/.github/workflows/rust.yml@v4.0.3
+    uses: SvarogLab/.github/.github/workflows/rust.yml@v4.1.1
 
   module:
     name: module (${{ matrix.target }})
