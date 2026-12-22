@@ -16,8 +16,8 @@ conventions.
 
 - One binary crate. Every module but `main.rs` opens with a `//!` comment saying its role.
 - The logic that decides anything is in modules that take and return plain values: `uci` (what
-  the router's `network` should hold), `bird` (its `/etc/bird.conf`) and `plan` (what of
-  `network` to change, and the commands that do).
+  the router's `network` should hold), `firewall` (its `firewall`), `bird` (its `/etc/bird.conf`)
+  and `plan` (what of those configs to change, and the commands that do).
 - The command line, reading the files, `ssh` and the add/update/remove diff are `sliplib-tool`'s;
   `run` is the thin pipeline of one node's run.
 - The mesh's config types come from `sliplib`, by release tag; there is no local copy of their
@@ -27,8 +27,8 @@ conventions.
 
 - The router is reached as `ssh <node>`; keys go on `ssh`'s standard input, never on a command
   line.
-- The tool touches only the sections it owns, those named with the links' prefix and
-  `router_lo`, and `/etc/bird.conf`.
+- The tool touches only the sections it owns, those of `network` named with the links' prefix and
+  `router_lo`, `slipmesh` and `slipmesh_links` of `firewall`, and `/etc/bird.conf`.
 - A `--check` run does every read and every diff; only the writes are gated on it.
 - A key never reaches the log or the diff.
 
