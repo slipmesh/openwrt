@@ -2,21 +2,15 @@
 
 use sliplib_config::awg::AwgConfig;
 use sliplib_config::router::RouterConfig;
-use sliplib_config::v2::Platform;
-use sliplib_tool::Targets;
+use sliplib_config::v2::{File, Platform};
+use sliplib_mesh::Mesh;
+use sliplib_mesh::render::node_configs;
 use sliplib_tool::test_support::{TwoNodes, written};
 
 /// The configs of `node-b` in `text`.
 pub fn configs(text: &str) -> (AwgConfig, RouterConfig) {
-    let file = written(text);
-    let targets = Targets {
-        inputs: vec![file.path()],
-        nodes: vec!["node-b".to_owned()],
-        check: false,
-        diff: false,
-        user: None,
-    };
-    let (_, configs) = targets.read_nodes(Platform::OpenWRT).unwrap().remove(0);
+    let files = File::open(&[written(text).path()]).unwrap();
+    let configs = node_configs(&Mesh::of(&files).unwrap(), "node-b").unwrap();
     (configs.awg, configs.router)
 }
 

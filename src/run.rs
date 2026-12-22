@@ -1,45 +1,75 @@
-//! One node's run: read the router's `network`, `firewall` and `bird.conf` once, change what differs. No state
-//! is carried between invocations.
+//! One node's part of a run: its plan reads the router's `network`, `firewall` and `bird.conf`
+//! once, its write changes what differs. No state is carried between invocations.
 
 use crate::bird;
 use crate::firewall;
 use crate::plan;
 use crate::uci::{self, Section};
 use anyhow::Context;
-use sliplib_mesh::render::NodeConfigs;
+use sliplib_mesh::render::node_configs;
 use sliplib_tool::ssh::Ssh;
-use sliplib_tool::{Converged, Targets};
+use sliplib_tool::{Planned, Run};
 
-pub fn converge(targets: &Targets, node: &str, configs: NodeConfigs) -> anyhow::Result<Converged> {
-    let desired = uci::desired_network(&configs.awg, &configs.router)?;
-    let desired_firewall = firewall::desired(&configs.awg, &desired);
-    let bird_conf = bird::render(&configs.router, configs.awg.interface_prefix.as_str())?;
-    let router = targets.ssh(node);
-    let prefix = uci::prefix(&configs.awg);
-    let network = read(&router, uci::CONFIG, |s| uci::owns(&prefix, s), &desired)?;
-    let firewall = read(&router, firewall::CONFIG, firewall::owns, &desired_firewall)?;
-    firewall::check_zones(&firewall.current)?;
-    router
-        .run(Some(&plan::as_root(firewall::CHECK_COMMAND)), "")
-        .context("failed to check the router's firewall")?;
-    let changes = [network, firewall];
-    let held_bird_conf = router
-        .run(Some(&plan::as_root(bird::READ_COMMAND)), "")
-        .context("failed to read the router's bird.conf")?;
-    let bird_lines = bird::diff_lines(&held_bird_conf, &bird_conf);
-    // First, while the network is as it was: a refused bird.conf stops the run before any commit,
-    // and the reload of the network may cut the link ssh goes over.
-    if !targets.check && !bird_lines.is_empty() {
+pub struct OpenWrt;
+
+/// What a node's write sends: each part only where it changes something.
+pub struct Write {
+    bird_conf: Option<String>,
+    uci: Option<plan::Write>,
+}
+
+impl sliplib_tool::Tool for OpenWrt {
+    type Prepared = ();
+    type Write = Write;
+
+    fn prepare(&self, _run: &Run<'_>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn plan(&self, run: &Run<'_>, _prepared: &(), node: &str) -> anyhow::Result<Planned<Write>> {
+        let configs = node_configs(run.mesh, node)?;
+        let desired = uci::desired_network(&configs.awg, &configs.router)?;
+        let desired_firewall = firewall::desired(&configs.awg, &desired);
+        let bird_conf = bird::render(&configs.router, configs.awg.interface_prefix.as_str())?;
+        let router = run.targets.ssh(node);
+        let prefix = uci::prefix(&configs.awg);
+        let network = read(&router, uci::CONFIG, |s| uci::owns(&prefix, s), &desired)?;
+        let firewall = read(&router, firewall::CONFIG, firewall::owns, &desired_firewall)?;
+        firewall::check_zones(&firewall.current)?;
         router
-            .run(Some(&plan::as_root(bird::WRITE_COMMAND)), &bird_conf)
-            .context("failed to change the router's bird.conf")?;
+            .run(Some(&plan::as_root(firewall::CHECK_COMMAND)), "")
+            .context("failed to check the router's firewall")?;
+        let changes = [network, firewall];
+        let held_bird_conf = router
+            .run(Some(&plan::as_root(bird::READ_COMMAND)), "")
+            .context("failed to read the router's bird.conf")?;
+        let bird_lines = bird::diff_lines(&held_bird_conf, &bird_conf);
+        let write = Write {
+            bird_conf: (!bird_lines.is_empty()).then_some(bird_conf),
+            uci: plan::write(&changes),
+        };
+        Ok(Planned {
+            converged: plan::converged(&changes, bird_lines, &configs.awg),
+            write,
+        })
     }
-    if let Some(write) = plan::write(&changes, targets.check) {
-        router.run(Some(&plan::as_root(&write.command)), &write.batch).context(
-            "failed to change the router's network and firewall - if ssh broke off, the commit may have gone through: see with --check",
-        )?;
+
+    fn write(&self, run: &Run<'_>, _prepared: &(), node: &str, write: Write) -> anyhow::Result<()> {
+        let router = run.targets.ssh(node);
+        // First, while the network is as it was: a refused bird.conf stops the run before any
+        // commit, and the reload of the network may cut the link ssh goes over.
+        if let Some(bird_conf) = write.bird_conf {
+            router
+                .run(Some(&plan::as_root(bird::WRITE_COMMAND)), &bird_conf)
+                .context("failed to change the router's bird.conf")?;
+        }
+        if let Some(uci) = write.uci {
+            router.run(Some(&plan::as_root(&uci.command)), &uci.batch).context(
+                "failed to change the router's network and firewall - if ssh broke off, the commit may have gone through: see with --check",
+            )?;
+        }
+        Ok(())
     }
-    Ok(plan::converged(&changes, bird_lines, &configs.awg))
 }
 
 fn read(

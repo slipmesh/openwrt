@@ -98,7 +98,7 @@ fn diff_lines(config: &str, plan: &Plan<Section>, masker: &Masker) -> Vec<String
         .collect()
 }
 
-/// What changes the router, unless the run only checks or nothing differs.
+/// What changes the router, unless nothing differs.
 ///
 /// `uci batch` exits with 0 when a command in it fails, so any output is taken for a failure
 /// and its changes reverted before the commit. The reload and `ifup` run detached from the
@@ -110,9 +110,9 @@ fn diff_lines(config: &str, plan: &Plan<Section>, masker: &Masker) -> Vec<String
 /// staged firewall before the commit. The firewall reloads first and in the session: nft matches
 /// the zone's devices by name, up yet or not. Every step after the commit runs whatever an earlier
 /// one gave, so a committed network is always reloaded, and any failure fails the command.
-pub fn write(changes: &[Change], check: bool) -> Option<Write> {
+pub fn write(changes: &[Change]) -> Option<Write> {
     let changed: Vec<&Change> = changes.iter().filter(|c| !c.plan.is_empty()).collect();
-    if check || changed.is_empty() {
+    if changed.is_empty() {
         return None;
     }
     let configs = || changed.iter().map(|c| c.config);
@@ -506,17 +506,16 @@ mod tests {
     }
 
     #[test]
-    fn a_write_commits_only_a_clean_batch_and_reloads_detached_and_a_check_writes_nothing() {
+    fn a_write_commits_only_a_clean_batch_and_reloads_detached() {
         let plan = plan_of(
             vec![],
             vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
             &[],
         );
         let changes = [change("network", plan.clone())];
-        assert_eq!(write(&changes, true), None);
         let unchanged = [change("network", plan_of(vec![], vec![], &[]))];
-        assert_eq!(write(&unchanged, false), None);
-        let write = write(&changes, false).unwrap();
+        assert_eq!(write(&unchanged), None);
+        let write = write(&changes).unwrap();
         assert_eq!(write.batch, batch("network", &plan));
         assert_eq!(
             write.command,
@@ -542,7 +541,7 @@ mod tests {
             change("network", network.clone()),
             change("firewall", firewall.clone()),
         ];
-        let write = write(&changes, false).unwrap();
+        let write = write(&changes).unwrap();
         assert_eq!(
             write.batch,
             batch("network", &network) + &batch("firewall", &firewall)
@@ -570,7 +569,7 @@ mod tests {
     }
 
     fn write_of(changes: &[Change]) -> String {
-        write(changes, false).unwrap().command
+        write(changes).unwrap().command
     }
 
     #[test]
