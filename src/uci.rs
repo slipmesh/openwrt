@@ -28,7 +28,7 @@ pub struct Section {
 }
 
 impl Section {
-    fn new(name: &str, kind: &str) -> Self {
+    pub(crate) fn new(name: &str, kind: &str) -> Self {
         Self {
             name: name.to_owned(),
             kind: kind.to_owned(),
@@ -36,7 +36,7 @@ impl Section {
         }
     }
 
-    fn one(mut self, option: &str, value: impl ToString) -> Self {
+    pub(crate) fn one(mut self, option: &str, value: impl ToString) -> Self {
         self.options
             .push((option.to_owned(), Value::One(value.to_string())));
         self
@@ -51,25 +51,27 @@ impl Section {
         }
     }
 
-    fn list(mut self, option: &str, values: impl IntoIterator<Item = String>) -> Self {
+    pub(crate) fn list(mut self, option: &str, values: impl IntoIterator<Item = String>) -> Self {
         self.options
             .push((option.to_owned(), Value::List(values.into_iter().collect())));
         self
     }
 }
 
+pub const CONFIG: &str = "network";
+
 /// The sections of `network` this tool owns: the interfaces of `proto amneziawg` named with the
 /// prefix, the peers of those, and the loopbacks' interface.
 pub fn owns(prefix: &str, section: &Section) -> bool {
     match section.kind.strip_prefix("amneziawg_") {
         Some(interface) => interface.starts_with(prefix),
-        None => {
-            section.name == ROUTER_LO
-                || section.kind == "interface"
-                    && section.name.starts_with(prefix)
-                    && section.value("proto") == Some("amneziawg")
-        }
+        None => section.name == ROUTER_LO || section.name.starts_with(prefix) && is_link(section),
     }
+}
+
+/// A link's interface, whose device netifd names after the section.
+pub fn is_link(section: &Section) -> bool {
+    section.kind == "interface" && section.value("proto") == Some("amneziawg")
 }
 
 /// The links' prefix as a UCI name: a section name holds no `-`.

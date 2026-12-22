@@ -1,4 +1,5 @@
 mod bird;
+mod firewall;
 mod plan;
 mod run;
 #[cfg(test)]

@@ -1,8 +1,9 @@
-//! What to change in `network`: the router's sections, read from `uci show`, against the desired
-//! ones, and the commands that make the change. Only sections the tool owns are touched. Pure: no
-//! router here.
+//! What to change in the UCI configs the tool writes: the router's sections, read from `uci show`,
+//! against the desired ones, and the commands that make the change. Only sections the tool owns
+//! are touched. Pure: no router here.
 
-use crate::uci::{Section, Value, owns};
+use crate::firewall;
+use crate::uci::{self, Section, Value};
 use anyhow::{Context, bail};
 use sliplib_config::awg::AwgConfig;
 use sliplib_secrets::mask::Masker;
@@ -11,15 +12,25 @@ use sliplib_tool::{Converged, Counts};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-const CONFIG: &str = "network";
-
-/// Reads `network`, refusing one that holds changes nobody committed: the commit would take them
+/// Reads `config`, refusing one that holds changes nobody committed: the commit would take them
 /// along. They are named without their values, which may be keys.
-pub const READ_COMMAND: &str = "changes=$(uci changes network) || exit 1; \
-    if [ -n \"$changes\" ]; then \
-    printf '%s\\n' 'network holds changes nobody committed - commit or revert them first:' \
-    \"$(printf '%s\\n' \"$changes\" | cut -d= -f1)\" >&2; \
-    exit 1; fi; uci -q show network";
+pub fn read_command(config: &str) -> String {
+    format!(
+        "changes=$(uci changes {config}) || exit 1; \
+         if [ -n \"$changes\" ]; then \
+         printf '%s\\n' '{config} holds changes nobody committed - commit or revert them first:' \
+         \"$(printf '%s\\n' \"$changes\" | cut -d= -f1)\" >&2; \
+         exit 1; fi; uci -q show {config}"
+    )
+}
+
+/// One config's sections as the router holds them, and what to change of them.
+#[derive(Debug)]
+pub struct Change {
+    pub config: &'static str,
+    pub current: Vec<Section>,
+    pub plan: Plan<Section>,
+}
 
 /// A command for the router's shell and the batch it reads on its standard input.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,24 +49,30 @@ pub fn as_root(command: &str) -> String {
     )
 }
 
-/// The diff lines of `plan`, masked by the node's secrets, then those of a changed file, which
-/// holds none, and their counts: a changed file is one update.
-pub fn converged(plan: &Plan<Section>, files: Vec<String>, awg: &AwgConfig) -> Converged {
+/// The diff lines of each change, masked by the node's secrets, then those of a changed file,
+/// which holds none, and their counts: a changed file is one update.
+pub fn converged(changes: &[Change], files: Vec<String>, awg: &AwgConfig) -> Converged {
+    let masker = Masker::new(awg.secrets());
+    let mut lines: Vec<String> = changes
+        .iter()
+        .flat_map(|c| diff_lines(c.config, &c.plan, &masker))
+        .collect();
     let changed_files = usize::from(!files.is_empty());
-    let mut lines = diff_lines(plan, &Masker::new(awg.secrets()));
     lines.extend(files);
+    let count =
+        |of: fn(&Plan<Section>) -> usize| changes.iter().map(|c| of(&c.plan)).sum::<usize>();
     Converged {
         diff_lines: lines,
         counts: Counts {
-            added: plan.add.len(),
-            updated: plan.update.len() + changed_files,
-            removed: plan.remove.len(),
+            added: count(|p| p.add.len()),
+            updated: count(|p| p.update.len()) + changed_files,
+            removed: count(|p| p.remove.len()),
         },
     }
 }
 
 /// `+`, `~` and `-` lines, every secret masked.
-fn diff_lines(plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
+fn diff_lines(config: &str, plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
     let shown = |s: &Section| {
         let options: Vec<String> = s
             .options
@@ -69,11 +86,11 @@ fn diff_lines(plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
                 Some(format!("{option}={shown}"))
             })
             .collect();
-        format!("{CONFIG}.{} ({}): {}", s.name, s.kind, options.join(", "))
+        format!("{config}.{} ({}): {}", s.name, s.kind, options.join(", "))
     };
     let added = plan.add.iter().map(|s| format!("+ {}", shown(s)));
     let updated = plan.update.iter().map(|(_, s)| format!("~ {}", shown(s)));
-    let removed = plan.remove.iter().map(|name| format!("- {CONFIG}.{name}"));
+    let removed = plan.remove.iter().map(|name| format!("- {config}.{name}"));
     added
         .chain(updated)
         .chain(removed)
@@ -88,38 +105,63 @@ fn diff_lines(plan: &Plan<Section>, masker: &Masker) -> Vec<String> {
 /// session: an `ifup` of the link the session itself goes through takes the link down. Started
 /// with `-x` alone, `start-stop-daemon` would take any `/bin/sh`, such as a reload still running
 /// from an earlier write, for this one and start nothing; the empty `-p` matches no process.
-pub fn write(plan: &Plan<Section>, current: &[Section], check: bool) -> Option<Write> {
-    if check || plan.is_empty() {
+///
+/// fw4's reload exits with 0 when nft refuses the ruleset, so `fw4 check` renders and checks the
+/// staged firewall before the commit. The firewall reloads first and in the session: nft matches
+/// the zone's devices by name, up yet or not. Every step after the commit runs whatever an earlier
+/// one gave, so a committed network is always reloaded, and any failure fails the command.
+pub fn write(changes: &[Change], check: bool) -> Option<Write> {
+    let changed: Vec<&Change> = changes.iter().filter(|c| !c.plan.is_empty()).collect();
+    if check || changed.is_empty() {
         return None;
     }
-    let ifup: String = restarted(plan, current)
-        .iter()
-        .map(|i| format!("; ifup {i}"))
-        .collect();
+    let configs = || changed.iter().map(|c| c.config);
+    let revert: String = configs().map(|c| format!("uci revert {c}; ")).collect();
+    let mut steps: Vec<String> = configs().map(|c| format!("uci commit {c}")).collect();
+    let firewall_changed = configs().any(|c| c == firewall::CONFIG);
+    let check = if firewall_changed {
+        " && errors=$(fw4 check 2>&1)"
+    } else {
+        ""
+    };
+    if firewall_changed {
+        steps.push("/etc/init.d/firewall reload".to_owned());
+    }
+    if let Some(network) = changed.iter().find(|c| c.config == uci::CONFIG) {
+        let ifup: String = restarted(&network.plan, &network.current)
+            .iter()
+            .map(|i| format!("; ifup {i}"))
+            .collect();
+        steps.push(format!(
+            "start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload{ifup}'"
+        ));
+    }
     Some(Write {
         command: format!(
-            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] || \
-             {{ uci revert {CONFIG}; printf '%s\\n' \"$errors\" >&2; exit 1; }}; \
-             uci commit {CONFIG} && \
-             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload{ifup}'"
+            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ]{check} || \
+             {{ {revert}printf '%s\\n' \"$errors\" >&2; exit 1; }}; failed=0; {}exit $failed",
+            steps
+                .iter()
+                .map(|step| format!("{step} || failed=1; "))
+                .collect::<String>()
         ),
-        batch: batch(plan),
+        batch: changed.iter().map(|c| batch(c.config, &c.plan)).collect(),
     })
 }
 
 /// A changed section is written anew. uci numbers `@<kind>[n]` over the sections of a kind as they
 /// stand, so a delete renumbers those after it: anonymous sections go first, from the highest
 /// index.
-fn batch(plan: &Plan<Section>) -> String {
+fn batch(config: &str, plan: &Plan<Section>) -> String {
     let updated = || plan.update.iter().map(|(_, s)| s);
     let mut removed: Vec<&String> = plan.remove.iter().collect();
     removed.sort_by_key(|name| Reverse(anonymous_index(name)));
     let mut batch = String::new();
     for name in removed.into_iter().chain(updated().map(|s| &s.name)) {
-        batch.push_str(&format!("delete {CONFIG}.{name}\n"));
+        batch.push_str(&format!("delete {config}.{name}\n"));
     }
     for section in plan.add.iter().chain(updated()) {
-        batch.push_str(&format!("set {CONFIG}.{}={}\n", section.name, section.kind));
+        batch.push_str(&format!("set {config}.{}={}\n", section.name, section.kind));
         for (option, value) in &section.options {
             let (verb, values) = match value {
                 Value::One(v) => ("set", std::slice::from_ref(v)),
@@ -127,7 +169,7 @@ fn batch(plan: &Plan<Section>) -> String {
             };
             for value in values {
                 batch.push_str(&format!(
-                    "{verb} {CONFIG}.{}.{option}={}\n",
+                    "{verb} {config}.{}.{option}={}\n",
                     section.name,
                     quoted(value)
                 ));
@@ -188,24 +230,25 @@ fn comparable(section: &Section) -> (&str, BTreeMap<&str, Vec<&str>>) {
 /// A wanted name that a section the tool does not own holds stops the plan: the tool would take
 /// that section over.
 pub fn plan(
-    prefix: &str,
+    config: &str,
+    owns: impl Fn(&Section) -> bool,
     current: &[Section],
     desired: &[Section],
 ) -> anyhow::Result<Plan<Section>> {
     if let Some(have) = desired.iter().find_map(|want| {
         current
             .iter()
-            .find(|have| have.name == want.name && !owns(prefix, have))
+            .find(|have| have.name == want.name && !owns(have))
     }) {
         bail!(
-            "{CONFIG}.{} is there already, a {} this tool does not own - rename it, or the node it would take the name of",
+            "{config}.{} is there already, a {} this tool does not own - rename it, or the node it would take the name of",
             have.name,
             have.kind
         );
     }
     let held: Vec<Held<Section>> = current
         .iter()
-        .filter(|have| owns(prefix, have))
+        .filter(|have| owns(have))
         .map(|have| Held {
             id: have.name.clone(),
             value: have.clone(),
@@ -219,14 +262,14 @@ pub fn plan(
     ))
 }
 
-/// The output of `uci -q show network`: `network.<name>=<kind>` opens a section, and each of
-/// `network.<name>.<option>='<value>' ['<value>'...]` gives one of its options. A section of no
+/// The output of `uci -q show <config>`: `<config>.<name>=<kind>` opens a section, and each of
+/// `<config>.<name>.<option>='<value>' ['<value>'...]` gives one of its options. A section of no
 /// name shows as `@<kind>[<n>]`. A value holding a new line goes on over the lines that follow.
-pub fn parse_show(output: &str) -> anyhow::Result<Vec<Section>> {
+pub fn parse_show(config: &str, output: &str) -> anyhow::Result<Vec<Section>> {
     let mut records: Vec<String> = Vec::new();
     for line in output.lines() {
         match records.last_mut() {
-            Some(last) if !(line.starts_with(&format!("{CONFIG}.")) && line.contains('=')) => {
+            Some(last) if !(line.starts_with(&format!("{config}.")) && line.contains('=')) => {
                 last.push('\n');
                 last.push_str(line);
             }
@@ -239,8 +282,8 @@ pub fn parse_show(output: &str) -> anyhow::Result<Vec<Section>> {
             .split_once('=')
             .with_context(|| format!("`uci show` printed {line:?}, which has no `=`"))?;
         let path = path
-            .strip_prefix(&format!("{CONFIG}."))
-            .with_context(|| format!("`uci show` printed {line:?}, outside {CONFIG}"))?;
+            .strip_prefix(&format!("{config}."))
+            .with_context(|| format!("`uci show` printed {line:?}, outside {config}"))?;
         match path.split_once('.') {
             None => sections.push(Section {
                 name: path.to_owned(),
@@ -312,6 +355,18 @@ mod tests {
         }
     }
 
+    fn plan_network(current: &[Section], desired: &[Section]) -> anyhow::Result<Plan<Section>> {
+        plan("network", |s| uci::owns("mesh_", s), current, desired)
+    }
+
+    fn change(config: &'static str, plan: Plan<Section>) -> Change {
+        Change {
+            config,
+            current: Vec::new(),
+            plan,
+        }
+    }
+
     fn plan_of(add: Vec<Section>, update: Vec<Section>, remove: &[&str]) -> Plan<Section> {
         Plan {
             add,
@@ -329,7 +384,7 @@ mod tests {
                       network.mesh_a=interface\n\
                       network.mesh_a.i1='<b 0x12>'\n\
                       network.mesh_a.description='it'\\''s'\n";
-        let sections = parse_show(output).unwrap();
+        let sections = parse_show("network", output).unwrap();
         assert_eq!(sections.len(), 3);
         assert_eq!(sections[1].name, "@device[0]");
         assert_eq!(
@@ -347,16 +402,16 @@ mod tests {
 
     #[test]
     fn a_line_uci_never_prints_is_refused_quoting_it() {
-        let error = parse_show("network.lan.ipaddr='1\n")
+        let error = parse_show("network", "network.lan.ipaddr='1\n")
             .unwrap_err()
             .to_string();
         assert!(error.contains("network.lan.ipaddr='1"), "{error}");
-        assert!(parse_show("firewall.lan=zone\n").is_err());
+        assert!(parse_show("network", "firewall.lan=zone\n").is_err());
     }
 
     #[test]
     fn an_unchanged_section_is_left_and_a_one_value_list_matches_its_option() {
-        let current = parse_show(
+        let current = parse_show("network", 
             "network.mesh_a=interface\nnetwork.mesh_a.proto='amneziawg'\nnetwork.mesh_a.mtu='1420'\n",
         )
         .unwrap();
@@ -369,12 +424,13 @@ mod tests {
                 ("addresses", &[]),
             ],
         )];
-        assert!(plan("mesh_", &current, &desired).unwrap().is_empty());
+        assert!(plan_network(&current, &desired).unwrap().is_empty());
     }
 
     #[test]
     fn a_new_section_is_added_a_changed_one_updated_and_a_stale_owned_one_removed() {
         let current = parse_show(
+            "network",
             "network.lan=interface\n\
              network.mesh_vpn=interface\nnetwork.mesh_vpn.proto='wireguard'\n\
              network.mesh_a=interface\nnetwork.mesh_a.proto='amneziawg'\n\
@@ -389,7 +445,7 @@ mod tests {
             ),
             section("mesh_b", "interface", &[("proto", &["amneziawg"])]),
         ];
-        let plan = plan("mesh_", &current, &desired).unwrap();
+        let plan = plan_network(&current, &desired).unwrap();
         assert_eq!(
             plan,
             plan_of(
@@ -402,20 +458,23 @@ mod tests {
 
     #[test]
     fn a_wanted_section_whose_name_another_one_holds_is_refused_naming_it() {
-        let current =
-            parse_show("network.mesh_vpn=interface\nnetwork.mesh_vpn.proto='wireguard'\n").unwrap();
+        let current = parse_show(
+            "network",
+            "network.mesh_vpn=interface\nnetwork.mesh_vpn.proto='wireguard'\n",
+        )
+        .unwrap();
         let desired = [section(
             "mesh_vpn",
             "interface",
             &[("proto", &["amneziawg"])],
         )];
-        let error = plan("mesh_", &current, &desired).unwrap_err().to_string();
+        let error = plan_network(&current, &desired).unwrap_err().to_string();
         assert!(error.contains("network.mesh_vpn"), "{error}");
     }
 
     #[test]
     fn a_value_holding_a_new_line_goes_on_over_the_lines_that_follow() {
-        let sections = parse_show(
+        let sections = parse_show("network", 
             "network.lan=interface\nnetwork.lan.description='one\ntwo=2'\nnetwork.lan.proto='static'\n",
         )
         .unwrap();
@@ -435,7 +494,7 @@ mod tests {
             &["mesh_old"],
         );
         assert_eq!(
-            batch(&plan),
+            batch("network", &plan),
             "delete network.mesh_old\n\
              delete network.mesh_a\n\
              set network.mesh_b=interface\n\
@@ -453,17 +512,65 @@ mod tests {
             vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
             &[],
         );
-        assert_eq!(write(&plan, &[], true), None);
-        assert_eq!(write(&plan_of(vec![], vec![], &[]), &[], false), None);
-        let write = write(&plan, &[], false).unwrap();
-        assert_eq!(write.batch, batch(&plan));
+        let changes = [change("network", plan.clone())];
+        assert_eq!(write(&changes, true), None);
+        let unchanged = [change("network", plan_of(vec![], vec![], &[]))];
+        assert_eq!(write(&unchanged, false), None);
+        let write = write(&changes, false).unwrap();
+        assert_eq!(write.batch, batch("network", &plan));
         assert_eq!(
             write.command,
             "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] || \
-             { uci revert network; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
-             uci commit network && \
-             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a'"
+             { uci revert network; printf '%s\\n' \"$errors\" >&2; exit 1; }; failed=0; \
+             uci commit network || failed=1; \
+             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a' || failed=1; \
+             exit $failed"
         );
+    }
+
+    #[test]
+    fn the_firewall_and_the_network_go_in_one_batch_a_refused_firewall_reverts_both_and_it_reloads_first()
+     {
+        let zone = section("slipmesh", "zone", &[("name", &["mesh"])]);
+        let firewall = plan_of(vec![zone], vec![], &[]);
+        let network = plan_of(
+            vec![],
+            vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
+            &[],
+        );
+        let changes = [
+            change("network", network.clone()),
+            change("firewall", firewall.clone()),
+        ];
+        let write = write(&changes, false).unwrap();
+        assert_eq!(
+            write.batch,
+            batch("network", &network) + &batch("firewall", &firewall)
+        );
+        assert_eq!(
+            write.command,
+            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
+             { uci revert network; uci revert firewall; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
+             failed=0; uci commit network || failed=1; uci commit firewall || failed=1; \
+             /etc/init.d/firewall reload || failed=1; \
+             start-stop-daemon -S -b -p /dev/null -x /bin/sh -- -c '/etc/init.d/network reload; ifup mesh_a' || failed=1; \
+             exit $failed"
+        );
+
+        let only_firewall = write_of(&[
+            change("firewall", firewall),
+            change("network", plan_of(vec![], vec![], &[])),
+        ]);
+        assert_eq!(
+            only_firewall,
+            "errors=$(uci batch 2>&1) && [ -z \"$errors\" ] && errors=$(fw4 check 2>&1) || \
+             { uci revert firewall; printf '%s\\n' \"$errors\" >&2; exit 1; }; \
+             failed=0; uci commit firewall || failed=1; /etc/init.d/firewall reload || failed=1; exit $failed"
+        );
+    }
+
+    fn write_of(changes: &[Change]) -> String {
+        write(changes, false).unwrap().command
     }
 
     #[test]
@@ -499,7 +606,7 @@ mod tests {
             &["mesh_old"],
         );
         assert_eq!(
-            diff_lines(&plan, &Masker::new(["secret"])),
+            diff_lines("network", &plan, &Masker::new(["secret"])),
             [
                 "+ network.mesh_b (interface): private_key=<redacted>, mtu=1400",
                 "~ network.mesh_a_peer (amneziawg_mesh_a): public_key=pub, allowed_ips=0.0.0.0/0 ::/0",
@@ -550,7 +657,7 @@ mod tests {
             &["mesh_old", "@amneziawg_mesh_a[0]", "@amneziawg_mesh_a[1]"],
         );
         assert_eq!(
-            batch(&plan),
+            batch("network", &plan),
             "delete network.@amneziawg_mesh_a[1]\n\
              delete network.@amneziawg_mesh_a[0]\n\
              delete network.mesh_old\n"
@@ -562,7 +669,8 @@ mod tests {
         let output = std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(format!(
-                "uci() {{ [ \"$1\" = changes ] && printf '%s\\n' \"network.mesh_a.private_key='secret'\" '-network.old'; }}; {READ_COMMAND}"
+                "uci() {{ [ \"$1\" = changes ] && printf '%s\\n' \"network.mesh_a.private_key='secret'\" '-network.old'; }}; {}",
+                read_command("network")
             ))
             .output()
             .unwrap();
@@ -577,13 +685,22 @@ mod tests {
     fn a_plan_and_a_changed_file_are_shown_with_the_nodes_secrets_masked_and_counted() {
         let (awg, router) = network("wireguard: {port: 51820}");
         let desired = desired_network(&awg, &router).unwrap();
-        let plan = plan("mesh_", &[], &desired).unwrap();
+        let plan = plan_network(&[], &desired).unwrap();
         let files = vec!["~ /etc/bird.conf".to_owned(), "+changed".to_owned()];
-        let shown_with = converged(&plan, files, &awg);
-        let unchanged = converged(&plan, Vec::new(), &awg);
+        let zone = section("slipmesh", "zone", &[("name", &["mesh"])]);
+        let changes = [
+            change("network", plan),
+            change("firewall", plan_of(vec![zone], vec![], &[])),
+        ];
+        let shown_with = converged(&changes, files, &awg);
+        let unchanged = converged(&changes, Vec::new(), &awg);
         let converged = shown_with;
         let shown = converged.diff_lines.join("\n");
         assert!(shown.ends_with("~ /etc/bird.conf\n+changed"), "{shown}");
+        assert!(
+            shown.contains("+ firewall.slipmesh (zone): name=mesh"),
+            "{shown}"
+        );
         assert!(!shown.contains(&fixture_key("node-b")), "{shown}");
         assert!(shown.contains("private_key=<redacted>"), "{shown}");
         assert_eq!(
@@ -592,7 +709,7 @@ mod tests {
                 converged.counts.updated,
                 converged.counts.removed
             ),
-            (desired.len(), 1, 0)
+            (desired.len() + 1, 1, 0)
         );
         assert_eq!(unchanged.counts.updated, 0);
     }
