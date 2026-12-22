@@ -38,13 +38,17 @@ pub fn as_root(command: &str) -> String {
     )
 }
 
-/// The diff lines of `plan`, masked by the node's secrets, and its counts.
-pub fn converged(plan: &Plan<Section>, awg: &AwgConfig) -> Converged {
+/// The diff lines of `plan`, masked by the node's secrets, then those of a changed file, which
+/// holds none, and their counts: a changed file is one update.
+pub fn converged(plan: &Plan<Section>, files: Vec<String>, awg: &AwgConfig) -> Converged {
+    let changed_files = usize::from(!files.is_empty());
+    let mut lines = diff_lines(plan, &Masker::new(awg.secrets()));
+    lines.extend(files);
     Converged {
-        diff_lines: diff_lines(plan, &Masker::new(awg.secrets())),
+        diff_lines: lines,
         counts: Counts {
             added: plan.add.len(),
-            updated: plan.update.len(),
+            updated: plan.update.len() + changed_files,
             removed: plan.remove.len(),
         },
     }
@@ -570,12 +574,16 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_is_shown_with_the_nodes_secrets_masked_and_counted() {
+    fn a_plan_and_a_changed_file_are_shown_with_the_nodes_secrets_masked_and_counted() {
         let (awg, router) = network("wireguard: {port: 51820}");
         let desired = desired_network(&awg, &router).unwrap();
         let plan = plan("mesh_", &[], &desired).unwrap();
-        let converged = converged(&plan, &awg);
+        let files = vec!["~ /etc/bird.conf".to_owned(), "+changed".to_owned()];
+        let shown_with = converged(&plan, files, &awg);
+        let unchanged = converged(&plan, Vec::new(), &awg);
+        let converged = shown_with;
         let shown = converged.diff_lines.join("\n");
+        assert!(shown.ends_with("~ /etc/bird.conf\n+changed"), "{shown}");
         assert!(!shown.contains(&fixture_key("node-b")), "{shown}");
         assert!(shown.contains("private_key=<redacted>"), "{shown}");
         assert_eq!(
@@ -584,7 +592,8 @@ mod tests {
                 converged.counts.updated,
                 converged.counts.removed
             ),
-            (desired.len(), 0, 0)
+            (desired.len(), 1, 0)
         );
+        assert_eq!(unchanged.counts.updated, 0);
     }
 }
