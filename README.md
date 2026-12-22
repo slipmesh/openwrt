@@ -9,23 +9,17 @@ and `slipmesh-openwrt`, which configures such a router from `slipmesh.yaml`.
 | `amneziawg-tools` | `awg`, the netifd protocol `amneziawg` and `amneziawg_watchdog` |
 | `luci-proto-amneziawg` | the protocol `amneziawg` in LuCI and a page of its status |
 
-## Building
+## Install
 
-Needs x86_64 Linux, the only one OpenWrt publishes its SDK for, with `curl`, `zstd` and the
-[packages OpenWrt's build system asks for](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem).
+`slipmesh-openwrt` has no release binaries yet: build it for the host from `main`, with Rust's
+`cargo`:
 
 ```sh
-make help                          # the targets there are
-make packages TARGET=armsr/armv8   # mediatek/filogic when left out
+cargo install --locked --git https://github.com/slipmesh/openwrt slipmesh-openwrt
 ```
 
-The last lines printed are the paths of the packages. After them, `make repo` signs an index of them into
-`build/repo/<release>/<target>/<subtarget>/` with `KEY=`, the private key, and checks the index with
-`PUBKEY=`, the public one.
-
-## Installing
-
-[CI](.github/workflows/ci.yml) publishes the packages of `main`, signed, at
+The router's packages come from the `apk` repository that [CI](.github/workflows/ci.yml)
+publishes from `main`, signed, at
 `https://slipmesh.github.io/openwrt/<release>/<target>/<subtarget>/`. Directories of earlier OpenWrt
 releases stay there. A package fits one OpenWrt release and one target: `apk` refuses it on another
 kernel. On the router, with its own release and target:
@@ -41,6 +35,20 @@ apk update && apk add amneziawg-tools && service network restart
 
 The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. An upgrade of
 OpenWrt keeps neither file nor the packages: run these lines again after it, with the new release.
+
+## Building
+
+Needs x86_64 Linux, the only one OpenWrt publishes its SDK for, with `curl`, `zstd` and the
+[packages OpenWrt's build system asks for](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem).
+
+```sh
+make help                          # the targets there are
+make packages TARGET=armsr/armv8   # mediatek/filogic when left out
+```
+
+The last lines printed are the paths of the packages. After them, `make repo` signs an index of them into
+`build/repo/<release>/<target>/<subtarget>/` with `KEY=`, the private key, and checks the index with
+`PUBKEY=`, the public one.
 
 ## Configuring
 
@@ -77,11 +85,7 @@ The device takes the name of the interface: letters, digits and `_`, at most 15 
 A one-shot tool for the workstation: it computes the router's node in the files of `slipmesh.yaml`
 with [`sliplib-mesh`](https://github.com/slipmesh/sliplib), reads the router's `network` and `firewall`
 configs and `/etc/bird.conf` over SSH, writes what differs, `bird.conf` first, then `network` and
-`firewall` in one `uci batch`, and exits. Install it with Rust's `cargo`:
-
-```sh
-cargo install --locked --git https://github.com/slipmesh/openwrt slipmesh-openwrt
-```
+`firewall` in one `uci batch`, and exits. [Install](#install) says how to get it.
 
 ```sh
 slipmesh-openwrt apply --in mesh.yaml secrets.yaml [--node node-b]... [--user root] [--check] [--diff]
@@ -107,7 +111,7 @@ name, port, key and user. `ssh` runs with `BatchMode`: the key has to work witho
 user other than root runs the commands through `sudo -n`, so the router needs the `sudo` package
 and a rule that lets that user run `/bin/sh` without a password.
 
-The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Installing](#installing)), and
+The router needs `kmod-amneziawg` and `amneziawg-tools` (see [Install](#install)), and
 `bird3` and `bird3c` from OpenWrt's own feed, installed and running before the first run: without
 `/etc/bird.conf` even `--check` stops. The tool owns `/etc/bird.conf` whole: it renders it
 from [`templates/bird.conf.j2`](templates/bird.conf.j2), puts it in place only once `bird -p`
