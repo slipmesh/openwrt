@@ -1,5 +1,5 @@
 # A run reaches a router: only a live one tells a call from none. What is read from it, planned
 # and sent is decided apart from it, and tested.
 exclude_re = [
-    "src/run.rs:",
+    "src/run.rs:.*(replace|in) (send|read|<impl sliplib_tool::Tool for OpenWrt>::(plan|write))\\b",
 ]
