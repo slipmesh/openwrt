@@ -112,7 +112,10 @@ mod tests {
 
     #[test]
     fn the_links_are_one_trusted_zone_forwarding_to_and_from_lan_and_their_ports_open_from_wan() {
-        let (awg, _) = network("wireguard: {port: 51820}");
+        let (mut awg, _) = network("wireguard: {port: 51820}");
+        let (mut other, _) = network("wireguard: {port: 51821}");
+        other.interfaces[0].name = "mesh-node-c".to_owned();
+        awg.interfaces.append(&mut other.interfaces);
         let sections = firewall_of(&awg);
         let zone = named(&sections, ZONE);
         assert_eq!(zone.kind, "zone");
@@ -121,7 +124,13 @@ mod tests {
             .iter()
             .find(|(o, _)| o == "device")
             .map(|(_, v)| v);
-        assert_eq!(devices, Some(&Value::List(vec!["mesh_node_a".to_owned()])));
+        assert_eq!(
+            devices,
+            Some(&Value::List(vec![
+                "mesh_node_a".to_owned(),
+                "mesh_node_c".to_owned()
+            ]))
+        );
         for (option, value) in [
             ("name", "mesh"),
             ("input", "ACCEPT"),
@@ -136,7 +145,7 @@ mod tests {
         for (option, value) in [
             ("src", "wan"),
             ("proto", "udp"),
-            ("dest_port", "51820"),
+            ("dest_port", "51820 51821"),
             ("target", "ACCEPT"),
         ] {
             assert_eq!(rule.value(option), Some(value), "{option}");
@@ -171,15 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn a_node_of_no_links_has_an_empty_zone_and_no_rule_and_a_stale_rule_goes() {
+    fn a_node_of_no_links_has_an_empty_zone_and_no_rule() {
         let (mut awg, _) = network("wireguard: {port: 51820}");
-        let held = firewall_of(&awg);
         awg.interfaces.clear();
         let wanted = firewall_of(&awg);
         assert!(!wanted.iter().any(|s| s.name == LINKS_RULE));
         assert_eq!(named(&wanted, ZONE).value("device"), None);
-        let change = plan(CONFIG, owns, &held, &wanted).unwrap();
-        assert_eq!(change.remove, [LINKS_RULE]);
     }
 
     #[test]

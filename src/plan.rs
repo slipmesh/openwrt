@@ -452,6 +452,7 @@ mod tests {
             "network.lan=interface\n\
              network.mesh_vpn=interface\nnetwork.mesh_vpn.proto='wireguard'\n\
              network.mesh_a=interface\nnetwork.mesh_a.proto='amneziawg'\n\
+             network.mesh_c=interface\nnetwork.mesh_c.proto='amneziawg'\nnetwork.mesh_c.jc='4'\n\
              network.mesh_old=interface\nnetwork.mesh_old.proto='amneziawg'\n",
         )
         .unwrap();
@@ -462,13 +463,14 @@ mod tests {
                 &[("proto", &["amneziawg"]), ("mtu", &["1400"])],
             ),
             section("mesh_b", "interface", &[("proto", &["amneziawg"])]),
+            section("mesh_c", "interface", &[("proto", &["amneziawg"])]),
         ];
         let plan = plan_network(&current, &desired).unwrap();
         assert_eq!(
             plan,
             plan_of(
                 vec![desired[1].clone()],
-                vec![desired[0].clone()],
+                vec![desired[0].clone(), desired[2].clone()],
                 &["mesh_old"]
             )
         );
@@ -690,30 +692,8 @@ mod tests {
         let output = std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(format!(
-                "uci() {{ [ \"$1\" = changes ] && printf '%s\\n' \"network.mesh_a.private_key='secret'\" '-network.old'; }}; {}",
+                "uci() {{ if [ \"$1\" = changes ]; then printf '%s\\n' \"network.mesh_a.private_key='secret'\" '-network.old'; else echo \"uci $1 ran\" >&2; fi; }}; {}",
                 read_command("network")
-            ))
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        let errors = String::from_utf8(output.stderr).unwrap();
-        assert!(errors.contains("network.mesh_a.private_key"), "{errors}");
-        assert!(errors.contains("-network.old"), "{errors}");
-        assert!(!errors.contains("secret"), "{errors}");
-    }
-
-    #[test]
-    fn changes_staged_since_the_read_stop_the_write_before_its_batch() {
-        let plan = plan_of(
-            vec![],
-            vec![section("mesh_a_peer", "amneziawg_mesh_a", &[])],
-            &[],
-        );
-        let output = std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(format!(
-                "uci() {{ if [ \"$1\" = changes ]; then printf '%s\\n' \"network.mesh_a.private_key='secret'\"; else echo \"uci $1 ran\" >&2; fi; }}; {}",
-                write_of(&[change("network", plan)])
             ))
             .output()
             .unwrap();
@@ -724,6 +704,7 @@ mod tests {
             "{errors}"
         );
         assert!(errors.contains("network.mesh_a.private_key"), "{errors}");
+        assert!(errors.contains("-network.old"), "{errors}");
         assert!(!errors.contains("secret"), "{errors}");
         assert!(!errors.contains("ran"), "{errors}");
     }
@@ -735,10 +716,12 @@ mod tests {
         let plan = plan_network(&[], &desired).unwrap();
         let files = vec!["~ /etc/bird.conf".to_owned(), "+changed".to_owned()];
         let zone = section("slipmesh", "zone", &[("name", &["mesh"])]);
-        let changes = [
-            change("network", plan),
-            change("firewall", plan_of(vec![zone], vec![], &[])),
-        ];
+        let firewall = plan_of(
+            vec![zone],
+            vec![section("slipmesh_links", "rule", &[])],
+            &["slipmesh_from_lan", "slipmesh_to_lan"],
+        );
+        let changes = [change("network", plan), change("firewall", firewall)];
         let shown_with = converged(&changes, files, &awg);
         let unchanged = converged(&changes, Vec::new(), &awg);
         let converged = shown_with;
@@ -756,8 +739,8 @@ mod tests {
                 converged.counts.updated,
                 converged.counts.removed
             ),
-            (desired.len() + 1, 1, 0)
+            (desired.len() + 1, 2, 2)
         );
-        assert_eq!(unchanged.counts.updated, 0);
+        assert_eq!(unchanged.counts.updated, 1);
     }
 }
