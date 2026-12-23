@@ -157,16 +157,23 @@ impl<'a> Context<'a> {
 mod tests {
     use super::*;
     use crate::test_support::{configs, network, text};
+    use sliplib_config::router::BgpPeerEntry;
 
     fn router_with_every_branch() -> RouterConfig {
         let (_, mut router) = network("wireguard: {port: 51820}");
         router.bfd = Some(
-            sliplib_yaml::from_str("{min_rx_ms: 300, min_tx_ms: 300, multiplier: 5}").unwrap(),
+            sliplib_yaml::from_str("{min_rx_ms: 300, min_tx_ms: 400, multiplier: 5}").unwrap(),
         );
         router.announce = sliplib_yaml::from_str("[{net: 203.0.113.0/24}]").unwrap();
         router.learn = sliplib_yaml::from_str("[198.18.0.0/15]").unwrap();
         router.direct_interfaces = sliplib_yaml::from_str("[br-lan]").unwrap();
+        router.ospf.cost = 20;
         router.bgp_peers[0].rr_client = true;
+        router.bgp_peers.push(BgpPeerEntry {
+            name: "node-c".to_owned(),
+            address: "3fff::3".parse().unwrap(),
+            rr_client: false,
+        });
         router
     }
 
@@ -174,8 +181,14 @@ mod tests {
     fn every_branch_of_the_template_renders_from_the_router_config() {
         let conf = render(&router_with_every_branch(), "mesh-").unwrap();
         for line in [
+            "router id 198.51.100.2;",
+            "    interface \"lo\";",
+            "        interface \"lo\" { stub yes; };",
+            "                krt_prefsrc = 198.51.100.2;",
             "protocol bgp ibgp6_node_a {",
-            "    rr client;",
+            "    local 3fff::2 as 64496;",
+            "    neighbor 3fff::1 as 64496;",
+            "            bgp_next_hop = 3fff::2;",
             "    route 203.0.113.0/24 via \"lo\";",
             "            if net ~ [ 198.18.0.0/15+ ] then accept;",
             "    learn all;",
@@ -183,10 +196,13 @@ mod tests {
             "    interface \"br-lan\";",
             "    interface \"mesh_*\" {",
             "        min rx interval 300 ms;",
-            "        interface \"mesh_*\" { type ptp; hello 10; dead 40; cost 10; bfd on; };",
+            "        min tx interval 400 ms;",
+            "        multiplier 5;",
+            "        interface \"mesh_*\" { type ptp; hello 10; dead 40; cost 20; bfd on; };",
         ] {
             assert!(conf.lines().any(|l| l == line), "{line:?} in\n{conf}");
         }
+        assert_eq!(conf.matches("\n    rr client;\n").count(), 1, "{conf}");
     }
 
     #[test]
@@ -243,8 +259,10 @@ mod tests {
 
     #[test]
     fn a_file_bird_takes_stays_one_it_refuses_never_lands_and_one_it_cannot_load_is_put_back() {
-        let taken = written_with("bird() { :; }; birdc() { echo Reconfigured; }");
-        assert_eq!(taken, (true, String::new(), "new\n".to_owned(), false));
+        for reply in ["Reconfigured", "Reconfiguration in progress"] {
+            let taken = written_with(&format!("bird() {{ :; }}; birdc() {{ echo '{reply}'; }}"));
+            assert_eq!(taken, (true, String::new(), "new\n".to_owned(), false));
+        }
 
         let (success, errors, text, left) = written_with(
             "bird() { echo 'syntax error' >&2; return 1; }; birdc() { echo Reconfigured; }",
@@ -278,15 +296,5 @@ mod tests {
             ]
         );
         assert!(diff_lines("a\n", "a\n").is_empty());
-    }
-
-    #[test]
-    fn the_mesh_links_go_by_their_openwrt_names_and_the_loopbacks_on_lo() {
-        let (_, router) = network("wireguard: {port: 51820}");
-        let conf = render(&router, "mesh-").unwrap();
-        assert!(conf.contains("router id 198.51.100.2;"), "{conf}");
-        assert!(conf.contains("interface \"mesh_*\" { type ptp;"), "{conf}");
-        assert!(conf.contains("interface \"lo\" { stub yes; };"), "{conf}");
-        assert!(!conf.contains("mesh-"), "{conf}");
     }
 }

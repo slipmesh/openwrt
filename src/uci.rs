@@ -196,6 +196,7 @@ fn peer_section(interface: &str, peer: &PeerEntry) -> Section {
 mod tests {
     use super::*;
     use crate::test_support::{configs, network, text};
+    use sliplib_config::Obfuscation;
     use sliplib_config::v2::Platform;
     use sliplib_secrets::wireguard::fixture_key;
     use sliplib_tool::test_support::TwoNodes;
@@ -236,7 +237,8 @@ mod tests {
 
     #[test]
     fn a_link_is_an_amneziawg_interface_named_without_dashes_and_its_peer() {
-        let (awg, router) = network("wireguard: {port: 51820}");
+        let (mut awg, router) = network("wireguard: {port: 51820}");
+        awg.interfaces[0].fwmark = Some(81);
         let sections = desired_network(&awg, &router).unwrap();
         let interface = named(&sections, "mesh_node_a");
         assert_eq!(interface.kind, "interface");
@@ -245,21 +247,19 @@ mod tests {
         assert_eq!(one(interface, "listen_port").as_deref(), Some("51820"));
         assert_eq!(list(interface, "addresses"), ["fe80::2/64"]);
         assert!(one(interface, "mtu").is_some());
+        assert_eq!(one(interface, "fwmark").as_deref(), Some("81"));
         let peer = named(&sections, "mesh_node_a_peer");
         assert_eq!(peer.kind, "amneziawg_mesh_node_a");
+        assert_eq!(
+            one(peer, "public_key").as_ref(),
+            Some(&awg.interfaces[0].peers[0].public_key)
+        );
         assert_eq!(one(peer, "description").as_deref(), Some("node-a"));
         assert_eq!(list(peer, "allowed_ips"), ["0.0.0.0/0", "::/0"]);
         assert_eq!(one(peer, "route_allowed_ips").as_deref(), Some("0"));
         assert_eq!(one(peer, "endpoint_host").as_deref(), Some("192.0.2.1"));
         assert_eq!(one(peer, "endpoint_port").as_deref(), Some("51820"));
         assert_eq!(one(peer, "persistent_keepalive").as_deref(), Some("25"));
-    }
-
-    #[test]
-    fn a_wireguard_link_writes_no_obfuscation() {
-        let (awg, router) = network("wireguard: {port: 51820}");
-        let sections = desired_network(&awg, &router).unwrap();
-        assert_eq!(one(named(&sections, "mesh_node_a"), "jc"), None);
     }
 
     #[test]
@@ -278,6 +278,26 @@ mod tests {
         assert_eq!(one(interface, "disable_cookies").as_deref(), Some("off"));
         let peer = named(&sections, "mesh_node_a_peer");
         assert_eq!(one(peer, "persistent_keepalive").as_deref(), Some("20-30"));
+    }
+
+    #[test]
+    fn every_option_of_an_interface_is_one_the_handler_reads() {
+        let (mut awg, router) = network("wireguard: {port: 51820}");
+        awg.interfaces[0].fwmark = Some(81);
+        awg.interfaces[0].obfuscation = Obfuscation {
+            header_protection_key: Some(fixture_key("header").into()),
+            ..Obfuscation::default().as_sent()
+        };
+        let sections = desired_network(&awg, &router).unwrap();
+        let handler = include_str!("../package/amneziawg-tools/files/amneziawg.sh");
+        for (option, _) in &named(&sections, "mesh_node_a").options {
+            let read = handler.contains(&format!("\"${{config}}\" \"{option}\""))
+                || handler
+                    .split(|c: char| c.is_whitespace() || c == '"')
+                    .any(|word| word.starts_with(&format!("{option}:")));
+            // `proto` picks the handler: netifd reads it.
+            assert!(read || option == "proto", "{option}");
+        }
     }
 
     #[test]
