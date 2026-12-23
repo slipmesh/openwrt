@@ -290,9 +290,11 @@ pub fn parse_show(config: &str, output: &str) -> anyhow::Result<Vec<Section>> {
         let (path, value) = line
             .split_once('=')
             .with_context(|| format!("`uci show` printed {line:?}, which has no `=`"))?;
+        // Without the value, which may be a key.
+        let refused = |why: &str| format!("`uci show` printed `{path}` {why}");
         let path = path
             .strip_prefix(&format!("{config}."))
-            .with_context(|| format!("`uci show` printed {line:?}, outside {config}"))?;
+            .with_context(|| refused(&format!("outside {config}")))?;
         match path.split_once('.') {
             None => sections.push(Section {
                 name: path.to_owned(),
@@ -303,9 +305,9 @@ pub fn parse_show(config: &str, output: &str) -> anyhow::Result<Vec<Section>> {
                 let section = sections
                     .iter_mut()
                     .rfind(|s| s.name == name)
-                    .with_context(|| format!("`uci show` printed {line:?} before its section"))?;
-                let values = unquote(value)
-                    .with_context(|| format!("`uci show` printed {line:?}, badly quoted"))?;
+                    .with_context(|| refused("before its section"))?;
+                let values =
+                    unquote(value).with_context(|| refused("with a badly quoted value"))?;
                 section
                     .options
                     .push((option.to_owned(), Value::List(values)));
@@ -410,12 +412,19 @@ mod tests {
     }
 
     #[test]
-    fn a_line_uci_never_prints_is_refused_quoting_it() {
-        let error = parse_show("network", "network.lan.ipaddr='1\n")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("network.lan.ipaddr='1"), "{error}");
-        assert!(parse_show("network", "firewall.lan=zone\n").is_err());
+    fn a_line_uci_never_prints_is_refused_naming_it_without_its_value() {
+        for (output, named) in [
+            (
+                "network.a=interface\nnetwork.a.private_key='k3y\n",
+                "network.a.private_key",
+            ),
+            ("network.a.private_key='k3y'\n", "network.a.private_key"),
+            ("firewall.a.private_key='k3y'\n", "firewall.a.private_key"),
+        ] {
+            let error = parse_show("network", output).unwrap_err().to_string();
+            assert!(error.contains(named), "{error}");
+            assert!(!error.contains("k3y"), "{error}");
+        }
     }
 
     #[test]
