@@ -11,11 +11,19 @@ and `slipmesh-openwrt`, which configures such a router from `slipmesh.yaml`.
 
 ## Install
 
-`slipmesh-openwrt` has no release binaries yet: build it for the host from `main`, with Rust's
-`cargo`:
+`slipmesh-openwrt` is a binary from a release, amd64 or arm64:
 
 ```sh
-cargo install --locked --git https://github.com/slipmesh/openwrt slipmesh-openwrt
+gh release download <tag> --repo slipmesh/openwrt --pattern slipmesh-openwrt-linux-amd64 --pattern SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+install -D -m 0755 slipmesh-openwrt-linux-amd64 "$HOME/.local/bin/slipmesh-openwrt"
+```
+
+On arm64, `arm64` takes the place of `amd64`; the tags are listed on the
+[Releases](https://github.com/slipmesh/openwrt/releases) page. Or build it for the host:
+
+```sh
+cargo install --locked --git https://github.com/slipmesh/openwrt --tag <tag> slipmesh-openwrt
 ```
 
 The router's packages come from the `apk` repository that [CI](.github/workflows/ci.yml)
@@ -183,6 +191,10 @@ administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
 
 Delete `build/` after changing a pin.
 
+## Releasing
+
+[docs/RELEASING.md](docs/RELEASING.md) says how a version of `slipmesh-openwrt` is released.
+
 ## License
 
 MIT or Apache-2.0, at your option: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE). The
@@ -192,3 +204,7 @@ module and `awg` the build downloads and packages are GPL-2.0, and so are the pa
 files for WireGuard, changed for AmneziaWG. The files of
 [`luci-proto-amneziawg`](package/luci-proto-amneziawg) are LuCI's for WireGuard, changed for AmneziaWG,
 and Apache-2.0.
+
+Each release of `slipmesh-openwrt` carries the licenses and notices of what is linked into the binary,
+rendered by [cargo-about](https://embarkstudios.github.io/cargo-about/) from [`about.toml`](about.toml)
+and [`about.hbs`](about.hbs).
