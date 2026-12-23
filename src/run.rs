@@ -9,12 +9,7 @@ use anyhow::Context;
 use sliplib_mesh::render::node_configs;
 use sliplib_secrets::mask::Masker;
 use sliplib_tool::ssh::Ssh;
-use sliplib_tool::{Planned, Run};
-
-/// The router may print back a value it was sent.
-fn masked(masker: &Masker, error: anyhow::Error) -> anyhow::Error {
-    anyhow::anyhow!(masker.mask(&format!("{error:#}")))
-}
+use sliplib_tool::{Planned, Run, masked};
 
 pub struct OpenWrt;
 
@@ -104,19 +99,4 @@ fn read(
         current,
         plan,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sliplib_secrets::wireguard::fixture_key;
-
-    #[test]
-    fn a_secret_the_router_prints_back_is_masked_out_of_the_error() {
-        let key = fixture_key("own");
-        let error = anyhow::anyhow!("uci: refused private_key='{key}'").context("network");
-        let masked = format!("{:#}", masked(&Masker::new([key.as_str()]), error));
-        assert!(!masked.contains(&key), "{masked}");
-        assert!(masked.contains("network: uci: refused"), "{masked}");
-    }
 }
