@@ -69,6 +69,12 @@ jobs:
             artifact: armsr-armv8
           - target: x86/64
             artifact: x86-64
+          - target: ramips/mt7621
+            artifact: ramips-mt7621
+          - target: rockchip/armv8
+            artifact: rockchip-armv8
+          - target: mediatek/mt7622
+            artifact: mediatek-mt7622
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,6 +109,15 @@ jobs:
           name: repo-${{ matrix.artifact }}
           path: build/repo/
           if-no-files-found: error
+
+  # The check main requires in place of one per target. GitHub counts a skipped job as passed, so this
+  # one always runs.
+  modules:
+    needs: module
+    if: always()
+    runs-on: ubuntu-26.04
+    steps:
+      - run: test "${{ needs.module.result }}" = success
 
   publish:
     needs: module
