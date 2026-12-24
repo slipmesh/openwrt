@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AmneziaWG packages for OpenWrt: kernel module, tools and LuCI</title>
+<meta name="description" content="Prebuilt, signed AmneziaWG packages for OpenWrt, installed with apk: the kernel module kmod-amneziawg, amneziawg-tools and the LuCI protocol luci-proto-amneziawg.">
+<link rel="canonical" href="https://slipmesh.github.io/openwrt/">
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.55 system-ui, sans-serif; }
+h1 { line-height: 1.2; }
+h2 { margin-top: 2.2rem; }
+pre, code { font-family: ui-monospace, monospace; font-size: .9rem; }
+pre { padding: .8rem 1rem; overflow-x: auto; border: 1px solid #8886; border-radius: .4rem; background: #8881; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; }
+th, td { padding: .4rem .8rem .4rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid #8886; }
+</style>
+</head>
+<body>
+<h1>AmneziaWG packages for OpenWrt</h1>
+
+<p>A signed <code>apk</code> repository with AmneziaWG built for stock OpenWrt:</p>
+<ul>
+<li><code>kmod-amneziawg</code>: the kernel module;</li>
+<li><code>amneziawg-tools</code>: the <code>awg</code> command and the protocol <code>amneziawg</code> for
+<code>/etc/config/network</code>;</li>
+<li><code>luci-proto-amneziawg</code>: the same protocol in LuCI, and a status page.</li>
+</ul>
+
+<h2 id="targets">Supported releases and targets</h2>
+<p>A kernel module fits one OpenWrt release and one target. These are built:</p>
+<div class="table">
+<table>
+<thead><tr><th>OpenWrt</th><th>Target</th><th>Packages</th></tr></thead>
+<tbody>
+<!-- targets -->
+</tbody>
+</table>
+</div>
+<p>To see what your router runs:</p>
+<pre><code>grep -E 'RELEASE|TARGET' /etc/openwrt_release</code></pre>
+
+<h2 id="install">Install</h2>
+<p>On the router, over SSH as root. The commands take the release and the target from the router itself:</p>
+<pre><code>. /etc/openwrt_release
+wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
+echo "https://slipmesh.github.io/openwrt/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
+  &gt; /etc/apk/repositories.d/slipmesh.list
+apk update
+apk add luci-proto-amneziawg
+service network restart</code></pre>
+<p><code>luci-proto-amneziawg</code> brings the tools and the kernel module along; on a router without LuCI,
+install <code>amneziawg-tools</code> instead. The restart makes the network service load the new protocol, and
+drops connections for a few seconds.</p>
+<p>In LuCI, reload the page: <em>AmneziaWG VPN</em> is among the protocols of a new interface, where
+<em>Import configuration</em> takes an existing <code>.conf</code> file, and the tunnels are shown under
+<em>Status → AmneziaWG</em>.</p>
+
+<h2 id="configure">Configure without LuCI</h2>
+<p>The options are those of OpenWrt's
+<a href="https://openwrt.org/docs/guide-user/network/tunneling_interface_protocols">WireGuard protocol</a>, and
+the parameters of AmneziaWG are options of the interface: <code>Jc</code> is <code>jc</code>,
+<code>HeaderProtectionKey</code> is <code>header_protection_key</code>. In <code>/etc/config/network</code>:</p>
+<pre><code>config interface 'awg_east'
+    option proto 'amneziawg'
+    option private_key '&lt;private key&gt;'
+    option listen_port '51820'
+    list addresses '192.0.2.1/31'
+    option jc '4'
+    option jmin '10'
+    option jmax '50'
+    option h1 '100000-100100'
+
+config amneziawg_awg_east
+    option public_key '&lt;public key of the peer&gt;'
+    option endpoint_host '203.0.113.2'
+    option endpoint_port '51820'
+    list allowed_ips '192.0.2.0/31'</code></pre>
+<p>Then <code>service network reload</code>, and <code>awg show</code> for its state. <code>awg genkey</code>
+makes a private key, <code>awg pubkey</code> its public one. An interface name holds letters, digits and
+<code>_</code>, at most 15 of them. After changing a peer alone, run <code>ifup awg_east</code>.</p>
+
+<h2 id="upgrade">After an OpenWrt upgrade</h2>
+<p>An upgrade keeps neither the packages nor the key and the repository line. Run the install commands
+again; the settings in <code>/etc/config/network</code> stay. Check first that the new release is in the
+<a href="#targets">table</a>.</p>
+
+<h2 id="missing">Your target is not in the table</h2>
+<p><a href="https://github.com/slipmesh/openwrt/issues">Open an issue</a> with the output of the command
+<a href="#targets">above</a>, or
+<a href="https://github.com/slipmesh/openwrt#building">build the packages yourself</a> with OpenWrt's SDK.</p>
+
+<h2 id="source">Source</h2>
+<p>The packages are built by CI from
+<a href="https://github.com/slipmesh/openwrt">github.com/slipmesh/openwrt</a> and signed with
+<a href="keys/slipmesh-openwrt.pem">this key</a>. They are part of
+<a href="https://github.com/slipmesh">slipmesh</a>, a mesh network for Kubernetes nodes and routers, and work
+without it.</p>
+</body>
+</html>
