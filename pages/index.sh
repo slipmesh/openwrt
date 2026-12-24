@@ -3,7 +3,7 @@
 set -euo pipefail
 
 rows=$(
-  cd "$1"
+  cd "$1" || exit
   find . -name packages.adb -printf '%P\n' | sort -t/ -k1,1Vr -k2 | while IFS=/ read -r release target subtarget _; do
     printf '<tr><td>%s</td><td><code>%s/%s</code></td><td>' "$release" "$target" "$subtarget"
     for apk in "$release/$target/$subtarget"/*.apk; do

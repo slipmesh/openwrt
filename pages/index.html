@@ -48,9 +48,7 @@ th, td { padding: .4rem .8rem .4rem 0; text-align: left; vertical-align: top; bo
 wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
 echo "https://slipmesh.github.io/openwrt/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
   &gt; /etc/apk/repositories.d/slipmesh.list
-apk update
-apk add luci-proto-amneziawg
-service network restart</code></pre>
+apk update &amp;&amp; apk add luci-proto-amneziawg &amp;&amp; service network restart</code></pre>
 <p><code>luci-proto-amneziawg</code> brings the tools and the kernel module along; on a router without LuCI,
 install <code>amneziawg-tools</code> instead. The restart makes the network service load the new protocol, and
 drops connections for a few seconds.</p>
