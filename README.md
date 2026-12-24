@@ -30,19 +30,21 @@ The router's packages come from the `apk` repository that [CI](.github/workflows
 publishes from `main`, signed, at
 `https://slipmesh.github.io/openwrt/<release>/<target>/<subtarget>/`. Directories of earlier OpenWrt
 releases stay there. A package fits one OpenWrt release and one target: `apk` refuses it on another
-kernel. On the router, with its own release and target:
+kernel. [The page at its root](https://slipmesh.github.io/openwrt/), [`pages/index.html`](pages/index.html),
+lists what is there. On the router:
 
 ```sh
+. /etc/openwrt_release
 wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
-echo https://slipmesh.github.io/openwrt/25.12.7/mediatek/filogic/packages.adb \
+echo "https://slipmesh.github.io/openwrt/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
   > /etc/apk/repositories.d/slipmesh.list
 apk update && apk add amneziawg-tools && service network restart
 ```
 
-`apk add luci-proto-amneziawg` adds it to LuCI.
+For LuCI, `luci-proto-amneziawg` takes the place of `amneziawg-tools` and brings it along.
 
 The key is [`keys/slipmesh-openwrt.pem`](keys/slipmesh-openwrt.pem) of this repository. An upgrade of
-OpenWrt keeps neither file nor the packages: run these lines again after it, with the new release.
+OpenWrt keeps neither file nor the packages: run these lines again after it.
 
 ## Building
 

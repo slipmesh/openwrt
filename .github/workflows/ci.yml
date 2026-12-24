@@ -93,6 +93,8 @@ jobs:
 
       - run: make repo TARGET=${{ matrix.target }} KEY="$RUNNER_TEMP/key.pem" PUBKEY="$RUNNER_TEMP/pub.pem"
 
+      - run: pages/index.sh build/repo
+
       - run: rm -f "$RUNNER_TEMP/key.pem"
         if: always()
 
@@ -148,6 +150,7 @@ jobs:
             rm -rf "$dir" && mkdir -p "$dir" && cp ../repo/"$dir"/* "$dir"/
           done
           mkdir -p keys && cp ../src/keys/slipmesh-openwrt.pem keys/
+          ../src/pages/index.sh . > index.html
           git add -A
           if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
             echo "main has moved on from ${GITHUB_SHA}: its own run publishes" >&2
