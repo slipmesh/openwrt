@@ -30,7 +30,7 @@ The router's packages come from the `apk` repository that [CI](.github/workflows
 publishes from `main`, signed: a GitHub Release per OpenWrt release and target, tagged
 `<release>/<target>/<subtarget>`. Those of earlier OpenWrt releases stay. A package fits one OpenWrt
 release and one target: `apk` refuses it on another kernel.
-[The install page](https://slipmesh.github.io/openwrt/), [`pages/index.html`](pages/index.html), lists
+[The install page](https://slipmesh.net/openwrt/), [`pages/index.html`](pages/index.html), lists
 what is there. On the router:
 
 ```sh
