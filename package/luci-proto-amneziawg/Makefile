@@ -2,8 +2,9 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-proto-amneziawg
 # The LuCI revision of OpenWrt 25.12.7's feeds.conf.default, which the files are taken from, as
-# luci.mk names one: YY.DDD.SSSSS~hash, its commit time in UTC.
-PKG_VERSION:=26.351.65177~4574ce5
+# luci.mk names one: YY.DDD.SSSSS, its commit time in UTC. GitHub renames a release's file with a `~`,
+# so luci.mk's ~hash is left out; apk sorts it above the bare version, and .1 sorts above both.
+PKG_VERSION:=26.351.65177.1
 PKG_RELEASE:=1
 
 PKG_LICENSE:=Apache-2.0

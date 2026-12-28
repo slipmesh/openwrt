@@ -1,7 +1,8 @@
 # Releasing
 
 `slipmesh-openwrt` is released as plain semver, cut from `main`. The router's packages are not part
-of a release: every push to `main` publishes them, each under the version of its own `Makefile`.
+of it: every push to `main` publishes them, each under the version of its own `Makefile`, in releases
+tagged `<OpenWrt release>/<target>/<subtarget>`, which are never the latest one.
 
 ## Cutting a release
 
