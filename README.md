@@ -19,7 +19,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 install -D -m 0755 slipmesh-openwrt-linux-amd64 "$HOME/.local/bin/slipmesh-openwrt"
 ```
 
-On arm64, `arm64` takes the place of `amd64`; the tags are listed on the
+On arm64, `arm64` takes the place of `amd64`; the tags `v*` are listed on the
 [Releases](https://github.com/slipmesh/openwrt/releases) page. Or build it for the host:
 
 ```sh
@@ -27,16 +27,16 @@ cargo install --locked --git https://github.com/slipmesh/openwrt --tag <tag> sli
 ```
 
 The router's packages come from the `apk` repository that [CI](.github/workflows/ci.yml)
-publishes from `main`, signed, at
-`https://slipmesh.github.io/openwrt/<release>/<target>/<subtarget>/`. Directories of earlier OpenWrt
-releases stay there. A package fits one OpenWrt release and one target: `apk` refuses it on another
-kernel. [The page at its root](https://slipmesh.github.io/openwrt/), [`pages/index.html`](pages/index.html),
-lists what is there. On the router:
+publishes from `main`, signed: a GitHub Release per OpenWrt release and target, tagged
+`<release>/<target>/<subtarget>`. Those of earlier OpenWrt releases stay. A package fits one OpenWrt
+release and one target: `apk` refuses it on another kernel.
+[The install page](https://slipmesh.github.io/openwrt/), [`pages/index.html`](pages/index.html), lists
+what is there. On the router:
 
 ```sh
 . /etc/openwrt_release
-wget -O /etc/apk/keys/slipmesh-openwrt.pem https://slipmesh.github.io/openwrt/keys/slipmesh-openwrt.pem
-echo "https://slipmesh.github.io/openwrt/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
+wget -O /etc/apk/keys/slipmesh-openwrt.pem https://raw.githubusercontent.com/slipmesh/openwrt/main/keys/slipmesh-openwrt.pem
+echo "https://github.com/slipmesh/openwrt/releases/download/$DISTRIB_RELEASE/$DISTRIB_TARGET/packages.adb" \
   > /etc/apk/repositories.d/slipmesh.list
 apk update && apk add amneziawg-tools && service network restart
 ```
@@ -184,8 +184,8 @@ administrator turns GitHub Pages on once, with "GitHub Actions" as its source.
   `PKG_VERSION` and `PKG_HASH`. Raise `PKG_RELEASE` with any change that keeps `PKG_VERSION`.
 - [`package/luci-proto-amneziawg`](package/luci-proto-amneziawg): LuCI's `luci-proto-wireguard` at the
   revision of LuCI that `PKG_VERSION` names: that of the OpenWrt release's `feeds.conf.default`, as
-  `luci.mk` names it, `YY.DDD.SSSSS~hash` from its commit time in UTC. Its
-  `PKG_RELEASE` goes as `amneziawg-tools`'s.
+  `luci.mk` names it, `YY.DDD.SSSSS` from its commit time in UTC, without the `~hash`: GitHub renames
+  a release's file with a `~`. Its `PKG_RELEASE` goes as `amneziawg-tools`'s.
 - [`sdk.sha256`](sdk.sha256): one SDK per target, each with its checksum and its path under
   `https://downloads.openwrt.org/releases/<release>/targets/`. A target's `sha256sums` file there has
   the checksum and the file name: write `<target>/<subtarget>/` before the name. A new target is a
