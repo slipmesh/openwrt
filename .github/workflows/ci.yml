@@ -165,7 +165,7 @@ jobs:
             tag=${index%/packages.adb}
             gh release view "$tag" >/dev/null 2>&1 ||
               gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "OpenWrt $tag" \
-                --notes "AmneziaWG packages for OpenWrt ${tag%%/*} on ${tag#*/}: [how to install them](https://slipmesh.github.io/openwrt/)."
+                --notes "AmneziaWG packages for OpenWrt ${tag%%/*} on ${tag#*/}: [how to install them](https://slipmesh.net/openwrt/)."
             published=$(gh release view "$tag" --json assets \
               --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort)
             built=$(cd "$tag" && sha256sum -- *.apk | sort)
