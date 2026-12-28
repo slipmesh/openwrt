@@ -176,15 +176,13 @@ jobs:
             for name in $new packages.adb; do gh release upload "$tag" "$tag/$name"; done
           done
 
-      # gh-pages holds the packages of the address the releases replace, for the routers still on it.
       - name: Build the page
         if: steps.releases.outputs.stale != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone -q --depth 1 --branch gh-pages "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" site
-          rm -rf site/.git
+          mkdir site
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
             --jq '.[] | .tag_name as $tag | .assets[] | "\($tag)/\(.name)"' | src/pages/index.sh > site/index.html
 
