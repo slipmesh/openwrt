@@ -30,7 +30,7 @@ build/$(SDK_FILE):
 	mkdir -p $(@D)
 	tries=0; until curl -fsSL -C - --speed-limit 50000 --speed-time 60 -o $@.part \
 	  "https://downloads.openwrt.org/releases/$(OPENWRT_VERSION)/targets/$(SDK_FILE)"; \
-	  do (( ++tries < 60 )); sleep 3; done
+	  do (( ++tries < 20 )); sleep 3; done
 	mv $@.part $@
 
 # The checksum is taken here, not at the download: CI restores the file from its cache.
