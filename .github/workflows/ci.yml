@@ -80,6 +80,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/${{ matrix.target }}/*.tar.zst
+          key: sdk-${{ matrix.artifact }}-${{ hashFiles('sdk.sha256') }}
+
       - run: make packages TARGET=${{ matrix.target }}
 
       - name: Signing key

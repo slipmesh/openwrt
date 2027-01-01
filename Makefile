@@ -25,12 +25,17 @@ help: ## Show this help.
 	@awk 'BEGIN { FS = ":.*##" } /^[a-z-]+:.*##/ { printf "  %-8s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@echo "TARGET is one of: $(TARGETS)"
 
+# curl's own --retry may start over, a new call goes on from the partial file.
 build/$(SDK_FILE):
 	mkdir -p $(@D)
-	curl -fsSL -o $@ "https://downloads.openwrt.org/releases/$(OPENWRT_VERSION)/targets/$(SDK_FILE)"
-	cd build && grep -F "$(SDK_FILE)" ../sdk.sha256 | sha256sum -c
+	tries=0; until curl -fsSL -C - --speed-limit 50000 --speed-time 60 -o $@.part \
+	  "https://downloads.openwrt.org/releases/$(OPENWRT_VERSION)/targets/$(SDK_FILE)"; \
+	  do (( ++tries < 20 )); sleep 3; done
+	mv $@.part $@
 
+# The checksum is taken here, not at the download: CI restores the file from its cache.
 $(SDK)/.unpacked: build/$(SDK_FILE)
+	(cd build && grep -F "$(SDK_FILE)" ../sdk.sha256 | sha256sum -c) || { rm $<; exit 1; }
 	mkdir -p $(@D)
 	tar --zstd -xf $< -C $(@D) --strip-components=1
 	touch $@
