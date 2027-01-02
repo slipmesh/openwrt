@@ -17,7 +17,7 @@ sliplib-secrets = { git = "https://github.com/slipmesh/sliplib", tag = "v0.45.0"
 sliplib-tool = { git = "https://github.com/slipmesh/sliplib", tag = "v0.45.0" }
 sliplib-yaml = { git = "https://github.com/slipmesh/sliplib", tag = "v0.45.0" }
 
-anyhow = "1.0.106"
+anyhow = "1.0.107"
 minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
 similar = "3.3.0"
